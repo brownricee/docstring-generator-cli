@@ -257,3 +257,27 @@ def test_file_changed_while_filling_is_skipped(tmp_path, monkeypatch, stub, edit
     assert (changed.read_bytes() if changed.exists() else None) == after
     assert "wrote 2 docstring(s)" in result.output
     assert read_source(untouched) != SOURCE
+
+
+CRLF_METHOD = "class A:\r\n    def m(self, x):\r\n        y = x\r\n\r\n        return y\r\n"
+
+
+@pytest.mark.parametrize("source", [
+    pytest.param("X = 1\n\fdef f(x):\n    return x\n", id="form-feed-before-def"),
+    pytest.param(CRLF_METHOD + "try:\r\n    pass\r\nexcept OSError :\r\n    pass\r\n", id="space-before-colon"),
+    pytest.param("class A:\n\f    y = 1\n\n    def m(self, x):\n        return x\n", id="form-feed-before-indent"),
+    pytest.param(CRLF_METHOD + "(z): int = 1\r\n", id="syntax-libcst-rejects"),
+])
+def test_file_that_cannot_be_rewritten_exactly_is_skipped(tmp_path, stub, source):
+    ast.parse(source)  # valid Python, so the skip is about libcst and not the file
+    awkward, ordinary = tmp_path / "a.py", tmp_path / "b.py"
+    write_source(awkward, source)
+    write_source(ordinary, SOURCE)
+
+    result = runner.invoke(app, ["fill", str(tmp_path), "--write"])
+
+    assert result.exit_code == 0
+    assert "skip" in result.output and "a.py: " in result.output
+    assert read_source(awkward) == source
+    assert "wrote 2 docstring(s)" in result.output
+    assert read_source(ordinary) != SOURCE

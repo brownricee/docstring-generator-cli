@@ -1,4 +1,5 @@
 import ast
+import os
 
 import pytest
 
@@ -135,3 +136,32 @@ def test_characters_only_splitlines_breaks_on_do_not_shift_the_function(tmp_path
 
     codes = [prepare(source, record)[0] for record in missing]
     assert codes == ["def a(x):\n    return x\n", "def b(y):\n    return -y\n"]
+
+
+def test_failed_write_leaves_the_original_file(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    with pytest.raises(UnicodeEncodeError):
+        write_source(path, "y = 2\n\ud800")  # a lone surrogate cannot be encoded
+    assert path.read_bytes() == b"x = 1\n"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_write_source_refuses_a_read_only_file(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    path.chmod(0o444)
+    with pytest.raises(PermissionError):
+        write_source(path, "y = 2\n")
+    path.chmod(0o644)
+    assert path.read_bytes() == b"x = 1\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks and mode bits are POSIX behavior")
+def test_write_source_keeps_the_mode_and_the_symlink(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    path.chmod(0o755)
+    link = tmp_path / "link.py"
+    link.symlink_to(path)
+    write_source(link, "y = 2\n")
+    assert link.is_symlink()
+    assert path.read_bytes() == b"y = 2\n"
+    assert path.stat().st_mode & 0o777 == 0o755
