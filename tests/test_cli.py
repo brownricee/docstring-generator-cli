@@ -215,3 +215,69 @@ def test_one_file_with_more_gaps_than_max_batch_size_is_not_split(tmp_path, monk
     # split across two flushes, so all 5 go out in a single batch.
     assert stub.batches == [stub.calls]
     assert "wrote 5 docstring(s)" in result.output
+
+
+def test_crlf_answer_is_written_with_plain_crlf(module, stub):
+    write_source(module, SOURCE.replace("\n", "\r\n"))
+    stub.text = GOOD.replace("\n", "\r\n")
+
+    result = runner.invoke(app, ["fill", str(module), "--write"])
+    assert result.exit_code == 0
+    assert "wrote 2 docstring(s)" in result.output
+    data = module.read_bytes()
+    assert b"\r\r\n" not in data
+    assert data.count(b"\r\n") == data.count(b"\n")
+
+
+def test_nul_in_an_answer_is_a_skip_not_a_crash(module, stub):
+    stub.text = GOOD.replace("Summary", "Sum\0mary")
+    result = runner.invoke(app, ["fill", str(module), "--write"])
+    assert result.exit_code == 0
+    assert "failed validation" in result.output
+    assert read_source(module) == SOURCE
+
+
+@pytest.mark.parametrize("edit", ["changed", "undecodable", "deleted"])
+def test_file_changed_while_filling_is_skipped(tmp_path, monkeypatch, stub, edit):
+    changed, untouched = tmp_path / "a.py", tmp_path / "b.py"
+    write_source(changed, SOURCE)
+    write_source(untouched, SOURCE)
+    after = {"changed": SOURCE.encode() + b"\nEDIT = 1\n", "undecodable": b"\xff", "deleted": None}[edit]
+    generate = stub.generate_batch
+
+    def edit_then_generate(codes):
+        changed.unlink() if after is None else changed.write_bytes(after)
+        return generate(codes)
+
+    monkeypatch.setattr(stub, "generate_batch", edit_then_generate)
+    result = runner.invoke(app, ["fill", str(tmp_path), "--write"])
+
+    assert result.exit_code == 0
+    assert "a.py: file changed while fill was running" in result.output
+    assert (changed.read_bytes() if changed.exists() else None) == after
+    assert "wrote 2 docstring(s)" in result.output
+    assert read_source(untouched) != SOURCE
+
+
+CRLF_METHOD = "class A:\r\n    def m(self, x):\r\n        y = x\r\n\r\n        return y\r\n"
+
+
+@pytest.mark.parametrize("source", [
+    pytest.param("X = 1\n\fdef f(x):\n    return x\n", id="form-feed-before-def"),
+    pytest.param(CRLF_METHOD + "try:\r\n    pass\r\nexcept OSError :\r\n    pass\r\n", id="space-before-colon"),
+    pytest.param("class A:\n\f    y = 1\n\n    def m(self, x):\n        return x\n", id="form-feed-before-indent"),
+    pytest.param(CRLF_METHOD + "(z): int = 1\r\n", id="syntax-libcst-rejects"),
+])
+def test_file_that_cannot_be_rewritten_exactly_is_skipped(tmp_path, stub, source):
+    ast.parse(source)  # valid Python, so the skip is about libcst and not the file
+    awkward, ordinary = tmp_path / "a.py", tmp_path / "b.py"
+    write_source(awkward, source)
+    write_source(ordinary, SOURCE)
+
+    result = runner.invoke(app, ["fill", str(tmp_path), "--write"])
+
+    assert result.exit_code == 0
+    assert "skip" in result.output and "a.py: " in result.output
+    assert read_source(awkward) == source
+    assert "wrote 2 docstring(s)" in result.output
+    assert read_source(ordinary) != SOURCE

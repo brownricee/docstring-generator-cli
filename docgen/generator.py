@@ -78,6 +78,8 @@ def postprocess(raw: str) -> str:
     Returns:
         str: Cleaned docstring text, without quotes or a common indent.
     """
+    # The inserter writes the file's own line endings, so text carries only \n.
+    raw = raw.replace("\r\n", "\n").replace("\r", "\n")
     lines = raw.split("\n")
 
     # Drop an opening code fence BEFORE the stop scan. If the scan ran first, a
@@ -112,6 +114,10 @@ def is_usable(text: str, fn: FuncDef) -> bool:
     # The inserter cannot quote these; reject here so it is reported as a skip
     # with a reason rather than silently dropped later.
     if any(quote in text for quote in _QUOTES) or text.endswith("\\"):
+        return False
+
+    # Python source cannot contain NUL, even inside a string literal.
+    if "\0" in text:
         return False
 
     # Raises is checked one way only: documenting an exception a function has

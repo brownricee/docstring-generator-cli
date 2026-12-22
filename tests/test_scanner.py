@@ -1,4 +1,5 @@
 import ast
+import os
 
 import pytest
 
@@ -117,3 +118,92 @@ def test_read_write_source_preserve_crlf(tmp_path):
     assert source == "def f(a):\r\n    return a\r\n"
     write_source(path, source)
     assert path.read_bytes() == b"def f(a):\r\n    return a\r\n"
+
+
+def test_crlf_function_with_a_blank_line_is_prepared(tmp_path):
+    source = "class A:\r\n    def m(self):\r\n        x = 1\r\n\r\n        return x\r\n"
+    path = write(tmp_path, source)
+    source, missing, _ = scan_file(path)
+
+    # The prompt is LF whatever the file uses, so the model answers in LF.
+    assert prepare(source, missing[0])[0] == "def m(self):\n    x = 1\n\n    return x\n"
+
+
+@pytest.mark.parametrize("prefix", ["\f\n\f\n\f\n", "SEP = '\u2028\u2028\u2028'\n"])
+def test_characters_only_splitlines_breaks_on_do_not_shift_the_function(tmp_path, prefix):
+    path = write(tmp_path, prefix + "def a(x):\n    return x\n\ndef b(y):\n    return -y\n")
+    source, missing, _ = scan_file(path)
+
+    codes = [prepare(source, record)[0] for record in missing]
+    assert codes == ["def a(x):\n    return x\n", "def b(y):\n    return -y\n"]
+
+
+def test_failed_write_leaves_the_original_file(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    with pytest.raises(UnicodeEncodeError):
+        write_source(path, "y = 2\n\ud800")  # a lone surrogate cannot be encoded
+    assert path.read_bytes() == b"x = 1\n"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_write_source_refuses_a_read_only_file(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    path.chmod(0o444)
+    with pytest.raises(PermissionError):
+        write_source(path, "y = 2\n")
+    path.chmod(0o644)
+    assert path.read_bytes() == b"x = 1\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks and mode bits are POSIX behavior")
+def test_write_source_keeps_the_mode_and_the_symlink(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    path.chmod(0o755)
+    link = tmp_path / "link.py"
+    link.symlink_to(path)
+    write_source(link, "y = 2\n")
+    assert link.is_symlink()
+    assert path.read_bytes() == b"y = 2\n"
+    assert path.stat().st_mode & 0o777 == 0o755
+
+
+def test_write_source_updates_every_hard_link(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    other = tmp_path / "other.py"
+    os.link(path, other)
+    write_source(path, "y = 2\n")
+    assert path.read_bytes() == other.read_bytes() == b"y = 2\n"
+
+
+def test_write_source_writes_a_file_that_is_open_elsewhere(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    with open(path, "rb"):  # on Windows this blocks os.replace
+        write_source(path, "y = 2\n")
+    assert path.read_bytes() == b"y = 2\n"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="chmod does not protect a folder on Windows")
+def test_write_source_works_in_a_folder_that_refuses_new_files(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    tmp_path.chmod(0o555)
+    try:
+        write_source(path, "y = 2\n")
+    finally:
+        tmp_path.chmod(0o755)
+    assert path.read_bytes() == b"y = 2\n"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="uses a Windows byte-range lock")
+def test_failed_write_into_an_open_file_restores_it(tmp_path):
+    import msvcrt
+
+    path = write(tmp_path, "x = 1\n")
+    with open(path, "rb+") as other:
+        other.seek(8)  # past the old end, inside the new text
+        msvcrt.locking(other.fileno(), msvcrt.LK_NBLCK, 1)
+        with pytest.raises(PermissionError):
+            write_source(path, "x = 1\ny = 2\n")
+        other.seek(8)
+        msvcrt.locking(other.fileno(), msvcrt.LK_UNLCK, 1)
+    assert path.read_bytes() == b"x = 1\n"

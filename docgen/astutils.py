@@ -12,6 +12,18 @@ logger = logging.getLogger(__name__)
 # here means you can't forget the async half in any of the signatures below.
 FuncDef = ast.FunctionDef | ast.AsyncFunctionDef
 
+_LINE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+")
+
+
+def split_lines(source: str) -> list[str]:
+    """Split source into lines, keeping line endings, where Python itself does.
+
+    str.splitlines() also splits on form feed, U+2028 and others, so indexing
+    its result with a line number from ast or libcst can hit the wrong line.
+    """
+    return _LINE.findall(source)
+
+
 def find_docstring_node(func: FuncDef) -> ast.Expr | None:
     """Return the ast.Expr node holding func's docstring, or None.
 
