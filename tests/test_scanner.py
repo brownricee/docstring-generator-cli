@@ -117,3 +117,21 @@ def test_read_write_source_preserve_crlf(tmp_path):
     assert source == "def f(a):\r\n    return a\r\n"
     write_source(path, source)
     assert path.read_bytes() == b"def f(a):\r\n    return a\r\n"
+
+
+def test_crlf_function_with_a_blank_line_is_prepared(tmp_path):
+    source = "class A:\r\n    def m(self):\r\n        x = 1\r\n\r\n        return x\r\n"
+    path = write(tmp_path, source)
+    source, missing, _ = scan_file(path)
+
+    # The prompt is LF whatever the file uses, so the model answers in LF.
+    assert prepare(source, missing[0])[0] == "def m(self):\n    x = 1\n\n    return x\n"
+
+
+@pytest.mark.parametrize("prefix", ["\f\n\f\n\f\n", "SEP = '\u2028\u2028\u2028'\n"])
+def test_characters_only_splitlines_breaks_on_do_not_shift_the_function(tmp_path, prefix):
+    path = write(tmp_path, prefix + "def a(x):\n    return x\n\ndef b(y):\n    return -y\n")
+    source, missing, _ = scan_file(path)
+
+    codes = [prepare(source, record)[0] for record in missing]
+    assert codes == ["def a(x):\n    return x\n", "def b(y):\n    return -y\n"]

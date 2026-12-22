@@ -4,7 +4,7 @@ import os
 import textwrap
 from pathlib import Path
 
-from docgen.astutils import FuncDef, scan_source
+from docgen.astutils import FuncDef, scan_source, split_lines
 
 logger = logging.getLogger(__name__)
 
@@ -89,9 +89,14 @@ def function_source(source: str, record: dict) -> str:
 
     Slices from the `def` line, so decorators are excluded -- matching
     CodeSearchNet's func_code_string, which is what the model was trained on.
+
+    Line endings become \\n. textwrap.dedent takes the \\r of a blank CRLF line
+    for text at column 0 and then strips no indent, and the model answers in
+    CRLF when it is shown CRLF.
     """
-    lines = source.splitlines(keepends=True)
-    return textwrap.dedent("".join(lines[record["lineno"] - 1 : record["end_lineno"]]))
+    lines = split_lines(source)
+    code = "".join(lines[record["lineno"] - 1 : record["end_lineno"]])
+    return textwrap.dedent(code.replace("\r\n", "\n").replace("\r", "\n"))
 
 
 def prepare(source: str, record: dict) -> tuple[str, FuncDef]:

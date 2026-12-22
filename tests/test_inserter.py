@@ -214,3 +214,10 @@ def test_unmatched_line_is_a_noop(line):
     new, inserted = insert_docstrings(source, {line: "Nope."})
     assert new == source
     assert inserted == set()
+
+
+def test_form_feed_does_not_shift_the_indent_lookup():
+    source = "\f\n\f\nclass A:\n    def m(self):\n        pass\n"
+    new, inserted = insert_docstrings(source, {4: "One.\n\nTwo."})
+    assert inserted == {4}
+    assert '        """One.\n\n        Two.\n        """\n' in new

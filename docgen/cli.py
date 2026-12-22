@@ -12,6 +12,7 @@ from docgen.scanner import (
     Unsupported,
     iter_py_files,
     prepare,
+    read_source,
     scan_file,
     write_source,
 )
@@ -44,6 +45,14 @@ PathArg = typer.Argument(..., exists=True, help="File or directory to process.")
 # (see fill()), so this is a trigger, not a hard cap: one file with more gaps
 # than this produces a single larger batch for that file alone.
 MAX_BATCH_SIZE = 16
+
+
+def _unchanged(file: pathlib.Path, source: str) -> bool:
+    """True if file still holds the source that was scanned."""
+    try:
+        return read_source(file) == source
+    except (UnicodeDecodeError, OSError):
+        return False
 
 
 @app.command()
@@ -143,6 +152,11 @@ def fill(
                 continue
 
             if write:
+                # Generation can take minutes. Writing over a file edited in the
+                # meantime would silently undo that edit.
+                if not _unchanged(file, source):
+                    typer.echo(f"  skip {file}: file changed while fill was running")
+                    continue
                 write_source(file, new_source)
                 written += len(inserted)
                 typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")

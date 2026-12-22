@@ -204,3 +204,12 @@ def test_download_network_error_is_reported(download, monkeypatch):
     monkeypatch.setattr(generator.urllib.request, "urlopen", boom)
     with pytest.raises(SystemExit, match="--model"):
         generator.resolve_model()
+
+
+@pytest.mark.parametrize("newline", ["\r\n", "\r"])
+def test_carriage_returns_are_normalized(newline):
+    assert postprocess(ARGS_RETURNS.replace("\n", newline)) == ARGS_RETURNS
+
+
+def test_nul_is_not_usable():
+    assert not is_usable("Do a\0thing.", parse("def f():\n    pass\n"))

@@ -4,6 +4,8 @@ import re
 import libcst as cst
 from libcst.metadata import PositionProvider
 
+from docgen.astutils import split_lines
+
 logger = logging.getLogger(__name__)
 
 _LEADING_WS = re.compile(r"[ \t]*")
@@ -122,7 +124,7 @@ def insert_docstrings(source: str, docstrings: dict[int, str]) -> tuple[str, set
 
     module = cst.parse_module(source)
     transformer = _Inserter(
-        docstrings, source.splitlines(), module.default_newline
+        docstrings, split_lines(source), module.default_newline
     )
     new_module = cst.MetadataWrapper(module, unsafe_skip_copy=True).visit(transformer)
     return new_module.code, transformer.inserted
