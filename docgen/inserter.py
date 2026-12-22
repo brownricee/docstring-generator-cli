@@ -5,6 +5,7 @@ import libcst as cst
 from libcst.metadata import PositionProvider
 
 from docgen.astutils import split_lines
+from docgen.scanner import Unsupported
 
 logger = logging.getLogger(__name__)
 
@@ -118,11 +119,22 @@ def insert_docstrings(source: str, docstrings: dict[int, str]) -> tuple[str, set
 
     Returns:
         tuple: The new source, and the set of lines actually inserted at.
+
+    Raises:
+        Unsupported: If libcst cannot parse the file or reproduce it exactly.
     """
     if not docstrings:
         return source, set()
 
-    module = cst.parse_module(source)
+    try:
+        module = cst.parse_module(source)
+    except cst.ParserSyntaxError:
+        raise Unsupported("libcst could not parse the file") from None
+    # libcst drops some bytes, such as a form feed before `def` or the space in
+    # `except OSError :`. Its output would delete them from the user's file.
+    if module.code != source:
+        raise Unsupported("libcst could not reproduce the file exactly")
+
     transformer = _Inserter(
         docstrings, split_lines(source), module.default_newline
     )

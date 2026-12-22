@@ -139,7 +139,11 @@ def fill(
             if not docstrings:
                 continue
 
-            new_source, inserted = insert_docstrings(source, docstrings)
+            try:
+                new_source, inserted = insert_docstrings(source, docstrings)
+            except Unsupported as exc:
+                typer.echo(f"  skip {file}: {exc}")
+                continue
             if not inserted:
                 continue
 

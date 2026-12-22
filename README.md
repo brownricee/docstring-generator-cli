@@ -94,7 +94,8 @@ The model is a single GGUF file: the LoRA adapter fused into the base model,
 then quantized. It's downloaded to `~/.cache/docgen/` on first use. A generated docstring is only
 inserted if its sections match the function's actual signature; anything else
 is reported as a skip and the file is left alone. A file that changes while
-`fill --write` is running is also skipped, so that edit is kept.
+`fill --write` is running is also skipped, so that edit is kept. So is a file
+that libcst cannot parse or reproduce byte for byte.
 
 **First-run cost:** inference runs through `llama-cpp-python` on a Q8_0 GGUF
 model, so the CLI does not depend on PyTorch or transformers at all.

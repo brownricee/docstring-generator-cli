@@ -1,6 +1,7 @@
 import ast
 import logging
 import os
+import shutil
 import textwrap
 from pathlib import Path
 
@@ -53,9 +54,61 @@ def read_source(path: Path) -> str:
 
 
 def write_source(path: Path, source: str) -> None:
-    """Write a file without translating its line endings (see read_source)."""
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(source)
+    """Write a file without translating its line endings (see read_source).
+
+    A write that fails leaves the original text in place.
+    """
+    data = source.encode("utf-8")
+    target = Path(os.path.realpath(path))  # keep a symlink, write what it points to
+    # On POSIX, os.replace would overwrite a read-only file. Opening it raises.
+    open(target, "ab").close()
+    if not _replace(target, data):
+        _overwrite(target, data)
+
+
+def _replace(target: Path, data: bytes) -> bool:
+    """Swap in a new file holding data, so even a killed process loses nothing.
+
+    Returns False, with target untouched, if a new file cannot stand in for it:
+    the folder refuses new files, target is open elsewhere (Windows) or a mount
+    point, or the swap would change its owner or split its hard links.
+    """
+    # Not tempfile: on Windows it retries for minutes in a folder it cannot write to.
+    tmp = target.with_name(f".{target.name}.docgen-{os.getpid()}")
+    try:
+        f = open(tmp, "xb")
+    except PermissionError:
+        return False
+    try:
+        with f:
+            shutil.copymode(target, tmp)
+            f.write(data)
+        old, new = target.stat(), tmp.stat()
+        if old.st_nlink > 1 or (old.st_uid, old.st_gid) != (new.st_uid, new.st_gid):
+            return False
+        try:
+            os.replace(tmp, target)
+        except OSError:
+            return False
+        return True
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _overwrite(target: Path, data: bytes) -> None:
+    """Write data into the existing file, and put the old bytes back on failure."""
+    old = target.read_bytes()
+    try:
+        # "r+b", not "wb": the old bytes keep their disk space, so a full disk
+        # cannot also stop them from being put back.
+        with open(target, "r+b") as f:
+            f.write(data)
+            f.truncate()
+    except BaseException:
+        with open(target, "r+b") as f:
+            f.write(old)
+            f.truncate()
+        raise
 
 
 def scan_file(path: Path) -> tuple[str, list[dict], int] | None:

@@ -165,3 +165,45 @@ def test_write_source_keeps_the_mode_and_the_symlink(tmp_path):
     assert link.is_symlink()
     assert path.read_bytes() == b"y = 2\n"
     assert path.stat().st_mode & 0o777 == 0o755
+
+
+def test_write_source_updates_every_hard_link(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    other = tmp_path / "other.py"
+    os.link(path, other)
+    write_source(path, "y = 2\n")
+    assert path.read_bytes() == other.read_bytes() == b"y = 2\n"
+
+
+def test_write_source_writes_a_file_that_is_open_elsewhere(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    with open(path, "rb"):  # on Windows this blocks os.replace
+        write_source(path, "y = 2\n")
+    assert path.read_bytes() == b"y = 2\n"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="chmod does not protect a folder on Windows")
+def test_write_source_works_in_a_folder_that_refuses_new_files(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+    tmp_path.chmod(0o555)
+    try:
+        write_source(path, "y = 2\n")
+    finally:
+        tmp_path.chmod(0o755)
+    assert path.read_bytes() == b"y = 2\n"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="uses a Windows byte-range lock")
+def test_failed_write_into_an_open_file_restores_it(tmp_path):
+    import msvcrt
+
+    path = write(tmp_path, "x = 1\n")
+    with open(path, "rb+") as other:
+        other.seek(8)  # past the old end, inside the new text
+        msvcrt.locking(other.fileno(), msvcrt.LK_NBLCK, 1)
+        with pytest.raises(PermissionError):
+            write_source(path, "x = 1\ny = 2\n")
+        other.seek(8)
+        msvcrt.locking(other.fileno(), msvcrt.LK_UNLCK, 1)
+    assert path.read_bytes() == b"x = 1\n"
