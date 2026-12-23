@@ -1,0 +1,24 @@
+name: macos
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays, 05:17 UTC
+  workflow_dispatch:
+jobs:
+  test:
+    # Intel, because GitHub often fails to start its arm64 Macs:
+    # https://github.com/actions/runner-images/issues/15291
+    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install uv
+      # The last torch with Intel Mac wheels is 2.2.2, which needs numpy 1.
+      - run: uv pip install --system --torch-backend cpu typer libcst pytest torch transformers "numpy<2"
+      - run: uv pip install --system -e . --no-deps
+      - run: python -m pytest -q
