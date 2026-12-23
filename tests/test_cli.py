@@ -120,6 +120,25 @@ def test_fill_dry_run_prints_diff_and_changes_nothing(module, stub):
     assert module.read_bytes() == before
 
 
+@pytest.mark.parametrize("command", ["scan", "fill"])
+@pytest.mark.parametrize("charset, shown", [("cp1252", r"\u0444"), ("utf-8", "ф")])
+def test_non_ascii_output(tmp_path, stub, command, charset, shown):
+    path = tmp_path / "café_ф.py"
+    source = "def ф(thing):\n    return thing + 1\n".encode("utf-8")
+    path.write_bytes(source)
+
+    result = CliRunner(charset=charset).invoke(app, [command, str(path)])
+
+    assert result.exit_code == 0, result.exception
+    assert f"café_{shown}.py" in result.output
+    if command == "fill":
+        assert f"def {shown}(thing):" in result.output
+        assert "dry run" in result.output
+    else:
+        assert f":1  {shown}" in result.output
+    assert path.read_bytes() == source
+
+
 def test_fill_write_applies_and_output_parses(module, stub):
     result = runner.invoke(app, ["fill", str(module), "--write"])
     assert result.exit_code == 0

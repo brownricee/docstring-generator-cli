@@ -3,6 +3,7 @@ import difflib
 import importlib.metadata
 import itertools
 import pathlib
+import sys
 from typing import Optional
 
 import typer
@@ -49,6 +50,15 @@ PathArg = typer.Argument(..., exists=True, help="File or directory to process.")
 MAX_BATCH_SIZE = 16
 
 
+def _echo(message: str) -> None:
+    """Escape unprintable characters when stdout uses a limited encoding."""
+    try:
+        typer.echo(message)
+    except UnicodeEncodeError:
+        encoding = sys.stdout.encoding or "ascii"
+        typer.echo(message.encode(encoding, errors="backslashreplace").decode(encoding))
+
+
 def _unchanged(file: pathlib.Path, source: str) -> bool:
     """True if file still holds the source that was scanned."""
     try:
@@ -70,7 +80,7 @@ def scan(path: pathlib.Path = PathArg):
         total += count
         for record in missing:
             gaps += 1
-            typer.echo(f"{file}:{record['lineno']}  {record['qualname']}")
+            _echo(f"{file}:{record['lineno']}  {record['qualname']}")
 
     typer.echo(f"\n{gaps} of {total} functions missing docstrings")
 
@@ -135,10 +145,10 @@ def fill(
             for (_, _, record, where, _, fn), raw in group:
                 text = gen.postprocess(raw)
                 if not gen.is_usable(text, fn):
-                    typer.echo(f"  skip {where}: generated docstring failed validation")
+                    _echo(f"  skip {where}: generated docstring failed validation")
                     continue
                 if not can_encode(text, encoding):
-                    typer.echo(f"  skip {where}: generated docstring cannot be written in {encoding}")
+                    _echo(f"  skip {where}: generated docstring cannot be written in {encoding}")
                     continue
                 docstrings[record["lineno"]] = text
 
@@ -148,7 +158,7 @@ def fill(
             try:
                 new_source, inserted = insert_docstrings(source, docstrings)
             except Unsupported as exc:
-                typer.echo(f"  skip {file}: {exc}")
+                _echo(f"  skip {file}: {exc}")
                 continue
             if not inserted:
                 continue
@@ -158,18 +168,18 @@ def fill(
             try:
                 ast.parse(new_source)
             except SyntaxError as exc:
-                typer.echo(f"  skip {file}: insertion produced invalid Python ({exc})")
+                _echo(f"  skip {file}: insertion produced invalid Python ({exc})")
                 continue
 
             if write:
                 # Generation can take minutes. Writing over a file edited in the
                 # meantime would silently undo that edit.
                 if not _unchanged(file, source):
-                    typer.echo(f"  skip {file}: file changed while fill was running")
+                    _echo(f"  skip {file}: file changed while fill was running")
                     continue
                 write_source(file, new_source)
                 written += len(inserted)
-                typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")
+                _echo(f"  wrote {len(inserted)} docstring(s) to {file}")
             else:
                 diff = difflib.unified_diff(
                     source.splitlines(keepends=True),
@@ -177,7 +187,7 @@ def fill(
                     fromfile=str(file),
                     tofile=str(file),
                 )
-                typer.echo("".join(diff))
+                _echo("".join(diff))
 
         pending.clear()
 
@@ -190,7 +200,7 @@ def fill(
             try:
                 code, fn = prepare(source, record)
             except Unsupported as exc:
-                typer.echo(f"  skip {where}: {exc}")
+                _echo(f"  skip {where}: {exc}")
                 continue
             prepared.append((file, source, record, where, code, fn))
 
