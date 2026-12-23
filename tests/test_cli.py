@@ -281,3 +281,67 @@ def test_file_that_cannot_be_rewritten_exactly_is_skipped(tmp_path, stub, source
     assert read_source(awkward) == source
     assert "wrote 2 docstring(s)" in result.output
     assert read_source(ordinary) != SOURCE
+
+
+NO_ARGS = "def f():\n    x = 1\n"
+
+
+@pytest.mark.parametrize("before", [
+    pytest.param(f"# coding: latin-1\n{NO_ARGS}".encode("latin-1"), id="ascii-content"),
+    pytest.param(f"# coding: latin-1\nNAME = 'é'\n{NO_ARGS}".encode("latin-1"), id="latin-1-content"),
+    # These bytes are also valid UTF-8, where they would mean one character.
+    pytest.param(f"# coding: latin-1\nNAME = 'Ã©'\n{NO_ARGS}".encode("latin-1"), id="looks-like-utf-8"),
+])
+def test_docstring_is_written_in_the_encoding_the_file_declares(tmp_path, stub, before):
+    path = tmp_path / "m.py"
+    path.write_bytes(before)
+    stub.text = "Café."
+
+    result = runner.invoke(app, ["fill", str(path), "--write"])
+
+    assert result.exit_code == 0
+    assert "wrote 1 docstring(s)" in result.output
+    after = path.read_bytes()
+    assert after == before.replace(b"def f():\n", b'def f():\n    """Caf\xe9."""\n')
+    assert ast.get_docstring(ast.parse(after).body[-1]) == "Café."
+
+
+@pytest.mark.parametrize("encoding, text", [
+    ("ascii", "Café."),
+    ("shift_jis", "Costs ¥5."),  # Python encodes the yen sign as a backslash here
+])
+@pytest.mark.parametrize("flags", [["--write"], []], ids=["write", "dry-run"])
+def test_docstring_the_file_encoding_cannot_hold_is_skipped(
+    tmp_path, monkeypatch, stub, encoding, text, flags
+):
+    path = tmp_path / "m.py"
+    path.write_bytes(f"# coding: {encoding}\n{NO_ARGS}\n\ndef g():\n    y = 2\n".encode())
+    monkeypatch.setattr(stub, "generate_batch", lambda codes: [text, "Plain."])
+
+    result = runner.invoke(app, ["fill", str(path), *flags])
+
+    assert result.exit_code == 0
+    assert f"m.py:2 f: generated docstring cannot be written in {encoding}" in result.output
+    assert '"""Plain."""' in (path.read_text(encoding) if flags else result.output)
+    assert text not in result.output
+    docs = [ast.get_docstring(fn) for fn in ast.parse(path.read_bytes()).body]
+    assert docs == [None, "Plain." if flags else None]
+
+
+@pytest.mark.parametrize("before", [
+    pytest.param(b"# coding: nope\ndef f():\n    x = 1\n", id="unknown"),
+    pytest.param(b"# coding: hex\ndef f():\n    x = 1\n", id="not-a-text-encoding"),
+    pytest.param(b"# coding: ascii\nN = '\xc3\xa9'\ndef f():\n    x = 1\n", id="wrong-coding-line"),
+    # cp932 has two byte pairs for this character and writes back the other one.
+    pytest.param(b"# coding: cp932\nN = '\x87\x90'\ndef f():\n    x = 1\n", id="not-reversible"),
+])
+def test_file_whose_encoding_cannot_be_kept_is_left_alone(tmp_path, stub, before):
+    odd, ordinary = tmp_path / "a.py", tmp_path / "b.py"
+    odd.write_bytes(before)
+    write_source(ordinary, SOURCE)
+
+    result = runner.invoke(app, ["fill", str(tmp_path), "--write"])
+
+    assert result.exit_code == 0
+    assert odd.read_bytes() == before
+    assert "wrote 2 docstring(s)" in result.output
