@@ -1,8 +1,10 @@
 import ast
+import io
 import logging
 import os
 import shutil
 import textwrap
+import tokenize
 from pathlib import Path
 
 from docgen.astutils import FuncDef, scan_source, split_lines
@@ -43,14 +45,15 @@ def iter_py_files(path: Path) -> list[Path]:
 
 
 def read_source(path: Path) -> str:
-    """Read a file without translating its line endings.
+    """Read Python source in its declared encoding without translating line endings.
 
     newline="" keeps CRLF as CRLF. Path.read_text would collapse it to \\n and
     the matching write would then rewrite every line ending in the file, turning
     a three-line docstring insertion into a whole-file diff.
     """
-    with open(path, encoding="utf-8", newline="") as f:
-        return f.read()
+    data = path.read_bytes()
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+    return data.decode(encoding)
 
 
 def write_source(path: Path, source: str) -> None:
@@ -58,8 +61,13 @@ def write_source(path: Path, source: str) -> None:
 
     A write that fails leaves the original text in place.
     """
-    data = source.encode("utf-8")
     target = Path(os.path.realpath(path))  # keep a symlink, write what it points to
+    if target.exists():
+        with target.open("rb") as f:
+            encoding, _ = tokenize.detect_encoding(f.readline)
+    else:
+        encoding = "utf-8"
+    data = source.encode(encoding)
     # On POSIX, os.replace would overwrite a read-only file. Opening it raises.
     open(target, "ab").close()
     if not _replace(target, data):
@@ -124,7 +132,7 @@ def scan_file(path: Path) -> tuple[str, list[dict], int] | None:
     """
     try:
         source = read_source(path)
-    except (UnicodeDecodeError, OSError):
+    except (UnicodeDecodeError, SyntaxError, OSError):
         logger.debug("unreadable file: %s", path)
         return None
 

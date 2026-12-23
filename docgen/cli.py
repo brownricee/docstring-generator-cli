@@ -51,7 +51,7 @@ def _unchanged(file: pathlib.Path, source: str) -> bool:
     """True if file still holds the source that was scanned."""
     try:
         return read_source(file) == source
-    except (UnicodeDecodeError, OSError):
+    except (UnicodeDecodeError, SyntaxError, OSError):
         return False
 
 
@@ -161,7 +161,11 @@ def fill(
                 if not _unchanged(file, source):
                     typer.echo(f"  skip {file}: file changed while fill was running")
                     continue
-                write_source(file, new_source)
+                try:
+                    write_source(file, new_source)
+                except UnicodeEncodeError as exc:
+                    typer.echo(f"  skip {file}: cannot encode docstrings as {exc.encoding}")
+                    continue
                 written += len(inserted)
                 typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")
             else:

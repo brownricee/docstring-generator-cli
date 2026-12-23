@@ -281,3 +281,39 @@ def test_file_that_cannot_be_rewritten_exactly_is_skipped(tmp_path, stub, source
     assert read_source(awkward) == source
     assert "wrote 2 docstring(s)" in result.output
     assert read_source(ordinary) != SOURCE
+
+@pytest.mark.parametrize(("encoding", "cookie"), [("latin-1", "latin-1"), ("utf-8-sig", "utf-8")])
+def test_fill_preserves_python_source_encoding(tmp_path, stub, encoding, cookie):
+    path = tmp_path / "encoded.py"
+    source = f"# coding: {cookie}\r\n# café\r\ndef f(x):\r\n    return x\r\n"
+    path.write_bytes(source.encode(encoding))
+    stub.text = GOOD.replace("Summary", "Café")
+
+    result = runner.invoke(app, ["fill", str(path), "--write"])
+    assert result.exit_code == 0, result.output
+    assert "wrote 1 docstring(s)" in result.output
+    data = path.read_bytes()
+    assert data.startswith(source.split("def")[0].encode(encoding))
+    assert data.count(b"\n") == data.count(b"\r\n")
+    fn = ast.parse(data).body[0]
+    assert ast.get_docstring(fn) == stub.text
+
+
+def test_fill_skips_unencodable_generation(tmp_path, stub):
+    path = tmp_path / "ascii.py"
+    before = b"# coding: ascii\ndef f(x):\n    return x\n"
+    path.write_bytes(before)
+    stub.text = GOOD.replace("Summary", "Café")
+
+    result = runner.invoke(app, ["fill", str(path), "--write"])
+    assert result.exit_code == 0, result.output
+    assert "skip" in result.output and "ascii" in result.output
+    assert path.read_bytes() == before
+
+
+def test_scan_skips_unknown_encoding(tmp_path):
+    path = tmp_path / "bad.py"
+    path.write_bytes(b"# coding: not-a-codec\ndef f(x):\n    return x\n")
+    result = runner.invoke(app, ["scan", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "0 of 0 functions" in result.output
