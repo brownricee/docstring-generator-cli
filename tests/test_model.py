@@ -18,7 +18,8 @@ class TinyAttn(nn.Module):
 
 
 def test_fuse_lora_removes_wrappers_and_preserves_output():
-    model = TinyAttn()
+    # In float32, rounding alone exceeds the tolerance for about 1 in 20 random draws.
+    model = TinyAttn().double()
     replaced = apply_lora(model, r=4, alpha=8)
     assert replaced == 2  # q_proj, o_proj -- not mlp
 
@@ -27,7 +28,7 @@ def test_fuse_lora_removes_wrappers_and_preserves_output():
             nn.init.normal_(module.lora_A.weight)
             nn.init.normal_(module.lora_B.weight)
 
-    x = torch.randn(3, 8)
+    x = torch.randn(3, 8, dtype=torch.float64)
     before = model.o_proj(model.q_proj(x))
 
     fused = fuse_lora(model)
