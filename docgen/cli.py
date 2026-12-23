@@ -10,10 +10,12 @@ import typer
 from docgen.inserter import insert_docstrings
 from docgen.scanner import (
     Unsupported,
+    can_encode,
     iter_py_files,
     prepare,
     read_source,
     scan_file,
+    source_encoding,
     write_source,
 )
 
@@ -51,7 +53,7 @@ def _unchanged(file: pathlib.Path, source: str) -> bool:
     """True if file still holds the source that was scanned."""
     try:
         return read_source(file) == source
-    except (UnicodeDecodeError, OSError):
+    except (UnicodeError, OSError):
         return False
 
 
@@ -127,12 +129,16 @@ def fill(
         ):
             group = list(group)
             source = group[0][0][1]
+            encoding = source_encoding(source)
 
             docstrings = {}
             for (_, _, record, where, _, fn), raw in group:
                 text = gen.postprocess(raw)
                 if not gen.is_usable(text, fn):
                     typer.echo(f"  skip {where}: generated docstring failed validation")
+                    continue
+                if not can_encode(text, encoding):
+                    typer.echo(f"  skip {where}: generated docstring cannot be written in {encoding}")
                     continue
                 docstrings[record["lineno"]] = text
 

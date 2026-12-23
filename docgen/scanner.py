@@ -1,8 +1,10 @@
 import ast
+import io
 import logging
 import os
 import shutil
 import textwrap
+import tokenize
 from pathlib import Path
 
 from docgen.astutils import FuncDef, scan_source, split_lines
@@ -42,23 +44,50 @@ def iter_py_files(path: Path) -> list[Path]:
     return sorted(found)
 
 
-def read_source(path: Path) -> str:
-    """Read a file without translating its line endings.
+def source_encoding(source: str) -> str:
+    """Return the encoding named by source's `coding:` line, or utf-8."""
+    return tokenize.detect_encoding(io.BytesIO(source.encode("utf-8")).readline)[0]
 
-    newline="" keeps CRLF as CRLF. Path.read_text would collapse it to \\n and
-    the matching write would then rewrite every line ending in the file, turning
-    a three-line docstring insertion into a whole-file diff.
+
+def can_encode(text: str, encoding: str) -> bool:
+    """True if text can be written in encoding and reads back the same.
+
+    Encoding without an error is not enough: shift_jis turns a yen sign into a
+    backslash.
     """
-    with open(path, encoding="utf-8", newline="") as f:
-        return f.read()
+    try:
+        return text.encode(encoding).decode(encoding) == text
+    except UnicodeError:
+        return False
+
+
+def read_source(path: Path) -> str:
+    """Read a file in the encoding it declares, keeping its line endings.
+
+    Path.read_text would collapse CRLF to \\n and the matching write would then
+    rewrite every line ending in the file, turning a three-line docstring
+    insertion into a whole-file diff.
+
+    Raises:
+        UnicodeError: If write_source could not give back the same bytes.
+    """
+    data = path.read_bytes()
+    try:
+        source = data.decode(tokenize.detect_encoding(io.BytesIO(data).readline)[0])
+        exact = source.encode(source_encoding(source)) == data
+    except (SyntaxError, LookupError) as exc:  # a coding line Python rejects too
+        raise UnicodeError(f"unusable coding line: {exc}") from None
+    if not exact:
+        raise UnicodeError("text does not encode back to the same bytes")
+    return source
 
 
 def write_source(path: Path, source: str) -> None:
-    """Write a file without translating its line endings (see read_source).
+    """Write source in the encoding it declares, keeping its line endings.
 
     A write that fails leaves the original text in place.
     """
-    data = source.encode("utf-8")
+    data = source.encode(source_encoding(source))
     target = Path(os.path.realpath(path))  # keep a symlink, write what it points to
     # On POSIX, os.replace would overwrite a read-only file. Opening it raises.
     open(target, "ab").close()
@@ -124,7 +153,7 @@ def scan_file(path: Path) -> tuple[str, list[dict], int] | None:
     """
     try:
         source = read_source(path)
-    except (UnicodeDecodeError, OSError):
+    except (UnicodeError, OSError):
         logger.debug("unreadable file: %s", path)
         return None
 
