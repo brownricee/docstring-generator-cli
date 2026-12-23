@@ -27,11 +27,11 @@ No model is needed. The first output line names the `docgen` it checked. To chec
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | Every rule holds. |
-| 2 | Only the known finding below. This is the state at the sync commit. |
+| 0 | Every rule holds. This is the state at the sync commit. |
+| 2 | Only findings listed in `KNOWN` in `check.py`. There are none now. |
 | 1 | A `NEW BREAK`, or with `--mutants` a broken variant that was not caught. |
 
-Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 13 ways in memory and requires the check to notice each one.
+Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 16 ways in memory and requires the check to notice each one.
 
 ## Rules
 
@@ -40,7 +40,7 @@ Run `--mutants` after you edit `check.py` or the covered code. It breaks the cod
 - `says-what-was-generated`: the docstring Python reads back is the text that passed `is_usable`. Line-ending style and whitespace on blank lines are ignored.
 - `right-function`: the docstring was generated from the function it sits in.
 - `layout`: inserted lines use the file's newline and the block's indent.
-- `not-dropped`: no function under `MAX_CODE_CHARS` with a body on its own lines is skipped.
+- `not-dropped`: no function under `MAX_CODE_CHARS` with a body on its own lines is skipped, unless the file's encoding cannot hold its docstring.
 - `no-crash`: `fill` finishes.
 
 ## Bounds
@@ -49,14 +49,6 @@ Run `--mutants` after you edit `check.py` or the covered code. It breaks the cod
 - **Function shapes:** every combination of newline, indent, enclosing block, decorator, `def`/`async def`, signature layout and first body statement, with the prefixes in `PLACEMENTS`. Each file goes through the real `fill` on disk. A stub replaces the model and names the function it was shown.
 
 **Not covered:** the model and the quality of its text, section matching against signatures, functions with parameters, `--limit`, mixed line endings in one file, files that change while `fill` runs (`tests/test_cli.py` tests the skip), and interrupted writes.
-
-## Known finding
-
-This is a bug in the current code, not checker noise. It has an entry in `KNOWN` in `check.py`.
-
-- **`encoding-cookie`:** `write_source` always writes UTF-8. A non-ASCII docstring in a file marked `coding: ascii` makes the file unimportable; under `latin-1` the text is garbled.
-
-When you fix it, the check prints `NO LONGER SEEN`. Delete its entry in `KNOWN` and its line here in the same change.
 
 ## Reading a NEW BREAK
 
@@ -68,17 +60,17 @@ It is a real bug if the user's file on disk would show the problem. It is a mode
 
 ## Coverage and sync
 
-Synced at commit `24bb6eb`.
+Synced at commit `185fc31`.
 
 | Check | Covers |
 | --- | --- |
 | `check_texts` | `generator.postprocess`, `_strip_quotes`, `is_usable`; `inserter.insert_docstrings`, `_Inserter`, `_literal` |
-| `check_shapes` | the above, `cli.fill`, `scanner.scan_file`, `read_source`, `write_source`, `function_source`, `prepare`, `astutils.scan_source`, `split_lines` |
+| `check_shapes` | the above, `cli.fill`, `scanner.scan_file`, `read_source`, `write_source`, `source_encoding`, `can_encode`, `function_source`, `prepare`, `astutils.scan_source`, `split_lines` |
 
 What changed since the sync:
 
 ```bash
-git diff 24bb6eb -- docgen/inserter.py docgen/scanner.py docgen/cli.py docgen/generator.py docgen/astutils.py
+git diff 185fc31 -- docgen/inserter.py docgen/scanner.py docgen/cli.py docgen/generator.py docgen/astutils.py
 ```
 
 Move the sync commit forward only after you read that diff, confirm the rules, shapes and `KNOWN` still describe the code, and both commands give the expected exit.

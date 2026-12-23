@@ -39,13 +39,7 @@ RULES = {
 
 # Breaks in the current code, reported and not yet fixed. A violation counts as
 # known only if its rule AND its cause match. Delete an entry when it is fixed.
-KNOWN = {
-    "encoding-cookie": (
-        "write_source always writes UTF-8, whatever the file's coding line says",
-        lambda rule, case: rule in ("valid", "says-what-was-generated")
-        and case.get("pre", "").startswith("cookie"),
-    ),
-}
+KNOWN = {}
 
 _LINE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+")
 
@@ -169,13 +163,19 @@ PLACEMENTS = [
 ]
 
 
+def encoding_of(shape):
+    return shape["pre"][7:] if shape["pre"].startswith("cookie") else "utf-8"
+
+
 def build(shape):
     """Return a file with one function per body and entry in TEXTS."""
     ind = shape["indent"]
     out = []
     count = int(shape["pre"][-1]) if shape["pre"].startswith("formfeed") else 0
     if shape["pre"].startswith("cookie"):
-        out.append(f"# -*- coding: {shape['pre'][7:]} -*-")
+        out.append(f"# -*- coding: {encoding_of(shape)} -*-")
+    if shape["pre"] == "cookie-latin-1":
+        out.append("NAME = 'caf\u00e9'")
     if shape["pre"] == "u2028":
         out.append("SEP = 'a\u2028b'")
     out += ["\f"] * count
@@ -229,13 +229,13 @@ def check_shapes(shapes):
     with tempfile.TemporaryDirectory(prefix="docgen-check-") as tmp:
         root = pathlib.Path(tmp)
         files = [(root / f"m{i:05}.py", build(shape), shape) for i, shape in enumerate(shapes)]
-        for path, source, _ in files:
-            path.write_bytes(source.encode("utf-8"))
+        for path, source, shape in files:
+            path.write_bytes(source.encode(encoding_of(shape)))
         crashed = {}
         if fill(root):
             # A crash ends the whole run, so find which files cause it.
-            for path, source, _ in files:
-                path.write_bytes(source.encode("utf-8"))
+            for path, source, shape in files:
+                path.write_bytes(source.encode(encoding_of(shape)))
             crashed = {path: error for path, _, _ in files if (error := fill(path))}
         for path, source, shape in files:
             case = {**shape, "text": ""}
@@ -250,7 +250,9 @@ def check_shapes(shapes):
                 continue
             expected = {fn.name: text_for(fn.name) for fn in functions(ast.parse(source))}
             optional = expected.keys() - fillable(source)
-            for rule, name in compare(source, data.decode("utf-8"), tree, shape["newline"], expected, optional):
+            if encoding_of(shape) == "ascii":
+                optional |= {name for name, text in expected.items() if not text.isascii()}
+            for rule, name in compare(source, data.decode(encoding_of(shape)), tree, shape["newline"], expected, optional):
                 body = BODIES[int(name[-1])] if name.startswith("f_") else ""
                 found.append((rule, {**case, "function": name, "body": body, "text": expected.get(name, "")}))
     return found
@@ -266,7 +268,10 @@ MUTANTS = {
     "continuation lines not indented": (inserter, [("indent + line if", "line if")]),
     "nested insertions discarded": (inserter, [("body=[node, *updated_node.body.body]", "body=[node, *original_node.body.body]")]),
     "docstring appended, not prepended": (inserter, [("[node, *updated_node.body.body]", "[*updated_node.body.body, node]")]),
-    "newlines translated on read": (scanner, [('encoding="utf-8", newline="") as f:\n        return', 'encoding="utf-8") as f:\n        return')]),
+    "newlines translated on read": (scanner, [("    return source\n\n\ndef write_source", '    return source.replace("\\r\\n", "\\n")\n\n\ndef write_source')]),
+    "coding line ignored on write": (scanner, [("data = source.encode(source_encoding(source))", 'data = source.encode("utf-8")')]),
+    "coding line ignored on read": (scanner, [("data.decode(tokenize.detect_encoding(io.BytesIO(data).readline)[0])", 'data.decode("utf-8")')]),
+    "unencodable docstring let through": (cli, [("if not can_encode(text, encoding):", "if False:")]),
     "line numbers used with str.splitlines()": (scanner, [("lines = split_lines(source)", "lines = source.splitlines(keepends=True)")]),
     "CRLF kept in the prompt": (scanner, [('code.replace("\\r\\n", "\\n").replace("\\r", "\\n")', "code")]),
     "carriage returns kept in the answer": (generator, [('raw = raw.replace("\\r\\n", "\\n").replace("\\r", "\\n")', "raw = raw")]),
