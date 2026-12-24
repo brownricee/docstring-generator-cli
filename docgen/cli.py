@@ -1,6 +1,7 @@
 import ast
 import difflib
 import importlib.metadata
+import io
 import itertools
 import pathlib
 import sys
@@ -102,6 +103,10 @@ def fill(
 
     Prints a diff by default; pass --write to modify files.
     """
+    # Windows would end each diff line with \r\n, and git would not apply it.
+    if not write and isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(newline="\n")
+
     targets = []
     for file, source, missing, _ in _scan_files(path):
         if missing:
@@ -187,8 +192,9 @@ def fill(
                 typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")
             else:
                 diff = difflib.unified_diff(
-                    source.splitlines(keepends=True),
-                    new_source.splitlines(keepends=True),
+                    # A diff line ends only at \n. str.splitlines() also splits elsewhere.
+                    list(io.StringIO(source)),
+                    list(io.StringIO(new_source)),
                     fromfile=str(file),
                     tofile=str(file),
                 )
