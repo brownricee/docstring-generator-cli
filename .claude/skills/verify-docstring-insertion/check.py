@@ -28,7 +28,7 @@ from docgen import cli, generator, inserter, scanner
 logging.disable(logging.CRITICAL)
 
 RULES = {
-    "valid": "the written file is still valid Python",
+    "valid": "the written file is still valid Python, with type comments on",
     "only-docstrings-added": "deleting the inserted lines gives back the original file, byte for byte",
     "says-what-was-generated": "the docstring Python reads back is the text that passed is_usable",
     "right-function": "each docstring was generated from the function it was inserted into",
@@ -154,8 +154,8 @@ SHAPES = {
     "kind": ["def", "async def"],
     "signature": ["oneline", "multiline", "comment"],
 }
-BODIES = ("nested-def", "decorated-class", "comment", "blank", "statement")
-# Opening files is the slow part, so all five bodies share one file.
+BODIES = ("nested-def", "decorated-class", "comment", "type-comment", "blank", "statement")
+# Opening files is the slow part, so all six bodies share one file.
 PLACEMENTS = [
     {"pre": pre, "last_newline": last, "bodies": BODIES}
     for pre in ("none", "formfeed-1", "formfeed-2", "formfeed-3", "u2028", "cookie-ascii", "cookie-latin-1")
@@ -193,6 +193,7 @@ def build(shape):
         body = {
             "statement": ["x = 1"],
             "comment": ["# first", "x = 1"],
+            "type-comment": ["# first", "# type: () -> None", "# last", "x = 1"],
             "blank": ["", "x = 1"],
             "nested-def": [f"def in_{tag}():", f"{ind}pass"],
             "decorated-class": ["@deco", "class K:", f"{ind}pass"],
@@ -244,7 +245,7 @@ def check_shapes(shapes):
                 continue
             data = path.read_bytes()
             try:
-                tree = ast.parse(data)
+                tree = ast.parse(data, type_comments=True)
             except (SyntaxError, ValueError):
                 found.append(("valid", case))
                 continue
@@ -266,8 +267,9 @@ MUTANTS = {
     "quote style never switched": (inserter, [("""quote = "'''" if text.endswith('"') else '\"\"\"'""", """quote = '\"\"\"'""")]),
     "file newline ignored": (inserter, [("split_lines(source), module.default_newline", 'split_lines(source), "\\n"')]),
     "continuation lines not indented": (inserter, [("indent + line if", "line if")]),
-    "nested insertions discarded": (inserter, [("body=[node, *updated_node.body.body]", "body=[node, *original_node.body.body]")]),
-    "docstring appended, not prepended": (inserter, [("[node, *updated_node.body.body]", "[*updated_node.body.body, node]")]),
+    "nested insertions discarded": (inserter, [("first, *rest = updated_node.body.body", "first, *rest = original_node.body.body")]),
+    "docstring appended, not prepended": (inserter, [("[node, first, *rest]", "[first, *rest, node]")]),
+    "docstring above the type comment": (inserter, [("above = i\n", "above = 0\n")]),
     "newlines translated on read": (scanner, [("    return source\n\n\ndef write_source", '    return source.replace("\\r\\n", "\\n")\n\n\ndef write_source')]),
     "coding line ignored on write": (scanner, [("data = source.encode(source_encoding(source))", 'data = source.encode("utf-8")')]),
     "coding line ignored on read": (scanner, [("data.decode(tokenize.detect_encoding(io.BytesIO(data).readline)[0])", 'data.decode("utf-8")')]),

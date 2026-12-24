@@ -11,6 +11,11 @@ logger = logging.getLogger(__name__)
 
 _LEADING_WS = re.compile(r"[ \t]*")
 
+# What Python's tokenizer takes as a type comment. `# type: ignore` is not one.
+_TYPE_COMMENT = re.compile(
+    r"#[ \t]*type:(?![ \t]*ignore(?![A-Za-z0-9\x80-\U0010ffff]))"
+)
+
 
 def _literal(text: str, indent: str, newline: str) -> str:
     """Render docstring text as a triple-quoted literal for a block at indent.
@@ -85,19 +90,30 @@ class _Inserter(cst.CSTTransformer):
             logger.warning("line %d: could not determine indent, skipping", line)
             return updated_node
 
+        # Build on updated_node.body.body, not the original: leave_* is
+        # post-order, so a nested function's insertion is already in there.
+        first, *rest = updated_node.body.body
+
+        # A function's type comment is only valid before its first statement, so
+        # the docstring goes below it. Other comments stay below the docstring.
+        above = 0
+        for i, line_above in enumerate(first.leading_lines, 1):
+            if line_above.comment and _TYPE_COMMENT.match(line_above.comment.value):
+                above = i
+
         try:
             node = cst.SimpleStatementLine(
-                [cst.Expr(cst.SimpleString(_literal(text, indent, self.newline)))]
+                [cst.Expr(cst.SimpleString(_literal(text, indent, self.newline)))],
+                leading_lines=first.leading_lines[:above],
             )
         except cst.CSTValidationError:
             logger.warning("line %d: could not build a string literal, skipping", line)
             return updated_node
 
         self.inserted.add(line)
-        # Build on updated_node.body.body, not the original: leave_* is
-        # post-order, so a nested function's insertion is already in there.
+        first = first.with_changes(leading_lines=first.leading_lines[above:])
         return updated_node.with_changes(
-            body=updated_node.body.with_changes(body=[node, *updated_node.body.body])
+            body=updated_node.body.with_changes(body=[node, first, *rest])
         )
 
 

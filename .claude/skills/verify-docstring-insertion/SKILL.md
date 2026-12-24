@@ -31,11 +31,11 @@ No model is needed. The first output line names the `docgen` it checked. To chec
 | 2 | Only findings listed in `KNOWN` in `check.py`. There are none now. |
 | 1 | A `NEW BREAK`, or with `--mutants` a broken variant that was not caught. |
 
-Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 16 ways in memory and requires the check to notice each one.
+Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 17 ways in memory and requires the check to notice each one.
 
 ## Rules
 
-- `valid`: the written bytes parse as Python.
+- `valid`: the written bytes parse as Python, with type comments on.
 - `only-docstrings-added`: deleting the inserted lines gives back the original file, byte for byte.
 - `says-what-was-generated`: the docstring Python reads back is the text that passed `is_usable`. Line-ending style and whitespace on blank lines are ignored.
 - `right-function`: the docstring was generated from the function it sits in.
