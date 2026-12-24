@@ -15,7 +15,7 @@ from docgen.astutils import BOM, FuncDef, scan_source, split_lines
 # distribution (and slow).
 MAX_CODE_CHARS = 2000
 
-# Windows refuses 256 MB. The system uses real memory only for the part in use.
+# Windows refuses 256 MB.
 PARSER_STACK_BYTES = 255 * 1024 * 1024
 
 
@@ -152,9 +152,8 @@ def _overwrite(target: Path, data: bytes) -> None:
 def with_parser_stack(func, *args):
     """Return func(*args), run in a thread whose stack is PARSER_STACK_BYTES.
 
-    Python's parser and libcst recurse in native code. A long expression can
-    overflow a default stack there (1 MB on Windows), which kills the process.
-    With more room the same code fails with an exception that callers can catch.
+    On a default stack, a long expression overflows Python's parser or libcst in
+    native code, which kills the process instead of raising an exception.
     """
     previous = threading.stack_size(PARSER_STACK_BYTES)
     try:
