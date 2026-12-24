@@ -33,6 +33,8 @@ FILES = {
     "broken.py": "def nope(:\n",
     # Bytes are written as they are.
     "latin1.py": b'# coding: latin-1\n"""Caf\xe9 helpers."""\n\n\ndef double(x):\n    return x * 2\n',
+    # A UTF-8 byte order mark, as some Windows editors write.
+    "bom.py": b"\xef\xbb\xbfdef add(a, b):\n    return a + b\n",
     # libcst drops the form feed, so fill must leave this file alone.
     "formfeed.py": b"X = 1\n\x0cdef double(x):\n    return x * 2\n",
     # A Cyrillic name, which a cp1252 pipe cannot print.

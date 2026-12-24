@@ -31,7 +31,7 @@ No model is needed. The first output line names the `docgen` it checked. To chec
 | 2 | Only findings listed in `KNOWN` in `check.py`. There are none now. |
 | 1 | A `NEW BREAK`, or with `--mutants` a broken variant that was not caught. |
 
-Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 23 ways in memory and requires the check to notice each one.
+Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 25 ways in memory and requires the check to notice each one.
 
 ## Rules
 

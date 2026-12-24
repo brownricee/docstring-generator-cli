@@ -10,6 +10,7 @@ from typing import Optional
 
 import typer
 
+from docgen.astutils import BOM
 from docgen.inserter import insert_docstrings
 from docgen.scanner import (
     Unsupported,
@@ -191,7 +192,7 @@ def fill(
             # The one check that catches any quoting bug the inserter did not
             # anticipate. Never hand back a file that stopped being valid Python.
             try:
-                ast.parse(new_source)
+                ast.parse(new_source.removeprefix(BOM))
             except SyntaxError as exc:
                 typer.echo(f"  skip {file}: insertion produced invalid Python ({exc})")
                 continue

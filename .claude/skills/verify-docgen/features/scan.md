@@ -19,10 +19,11 @@
 
 Preconditions: fresh fixtures for RUN.
 
-- **Folder.** `drive exec RUN scan -- scan .` Exit 0 in under about 2 s, last line `11 of 14 functions missing docstrings`, no changed files.
+- **Folder.** `drive exec RUN scan -- scan .` Exit 0 in under about 2 s, last line `12 of 15 functions missing docstrings`, no changed files.
 - **Skips.** In the same output, `vendored` does not appear, and `skip broken.py: could not parse the file` does.
 - **File.** `drive exec RUN scan-file -- scan sample.py` Lists `word_count` at line 22, `Accumulator.__init__` at 32 and `Accumulator.add` at 35, then `3 of 4 functions missing docstrings`.
 - **Declared encoding.** In the folder output, `latin1.py:5  double` appears.
+- **Byte order mark.** In the folder output, `bom.py:1  add` appears.
 - **Limited output encoding.** `PYTHONIOENCODING=cp1252 drive exec RUN scan-cp1252 -- scan names.py` Exit 0 and `names.py:1  \u0444`, with no traceback. In PowerShell, set `$env:PYTHONIOENCODING` first and remove it after.
 - **Missing path.** `drive exec RUN scan-missing -- scan nope.py` Exit 2, and stderr says the path does not exist.
 

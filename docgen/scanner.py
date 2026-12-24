@@ -6,7 +6,7 @@ import textwrap
 import tokenize
 from pathlib import Path
 
-from docgen.astutils import FuncDef, scan_source, split_lines
+from docgen.astutils import BOM, FuncDef, scan_source, split_lines
 
 # is_reasonable_length's own bound, reused deliberately: the model provably
 # never saw a function longer than this, so prompting with one is out of
@@ -41,9 +41,16 @@ def iter_py_files(path: Path) -> list[Path]:
     return sorted(found)
 
 
+def _detect_encoding(data: bytes) -> str:
+    """Return the encoding named by data's `coding:` line, or utf-8."""
+    encoding = tokenize.detect_encoding(io.BytesIO(data).readline)[0]
+    # utf-8-sig would drop a byte order mark on read. utf-8 keeps it in the text.
+    return "utf-8" if encoding == "utf-8-sig" else encoding
+
+
 def source_encoding(source: str) -> str:
     """Return the encoding named by source's `coding:` line, or utf-8."""
-    return tokenize.detect_encoding(io.BytesIO(source.encode("utf-8")).readline)[0]
+    return _detect_encoding(source.encode("utf-8"))
 
 
 def can_encode(text: str, encoding: str) -> bool:
@@ -59,7 +66,7 @@ def can_encode(text: str, encoding: str) -> bool:
 
 
 def read_source(path: Path) -> str:
-    """Read a file in the encoding it declares, keeping its line endings.
+    """Read a file in the encoding it declares, keeping its line endings and BOM.
 
     Path.read_text would collapse CRLF to \\n and the matching write would then
     rewrite every line ending in the file, turning a three-line docstring
@@ -70,7 +77,7 @@ def read_source(path: Path) -> str:
     """
     data = path.read_bytes()
     try:
-        source = data.decode(tokenize.detect_encoding(io.BytesIO(data).readline)[0])
+        source = data.decode(_detect_encoding(data))
         exact = source.encode(source_encoding(source)) == data
     except (SyntaxError, LookupError) as exc:  # a coding line Python rejects too
         raise UnicodeError(f"unusable coding line: {exc}") from None
@@ -177,7 +184,7 @@ def function_source(source: str, record: dict) -> str:
     for text at column 0 and then strips no indent, and the model answers in
     CRLF when it is shown CRLF.
     """
-    lines = split_lines(source)
+    lines = split_lines(source.removeprefix(BOM))
     code = "".join(lines[record["lineno"] - 1 : record["end_lineno"]])
     return textwrap.dedent(code.replace("\r\n", "\n").replace("\r", "\n"))
 

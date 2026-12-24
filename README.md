@@ -105,8 +105,9 @@ A file that cannot be read, parsed or written is reported as a skip, and the
 run goes on with the next file. A function that is too long for the model is
 skipped in the same way.
 
-A file with a `coding:` line is read and written in that encoding. A docstring
-that the encoding cannot hold is reported as a skip.
+A file with a `coding:` line is read and written in that encoding, and a UTF-8
+byte order mark is kept. A docstring that the encoding cannot hold is reported
+as a skip.
 
 **First-run cost:** inference runs through `llama-cpp-python` on a Q8_0 GGUF
 model, so the CLI does not depend on PyTorch or transformers at all.

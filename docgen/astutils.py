@@ -12,6 +12,10 @@ logger = logging.getLogger(__name__)
 # here means you can't forget the async half in any of the signatures below.
 FuncDef = ast.FunctionDef | ast.AsyncFunctionDef
 
+# A source string keeps the file's byte order mark, so that writing it gives back
+# the same bytes. ast rejects the mark in a str, so remove it before parsing.
+BOM = "\ufeff"
+
 _LINE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+")
 
 
@@ -284,7 +288,7 @@ def scan_source(source: str, path: str) -> list[dict]:
 
         visit_AsyncFunctionDef = visit_FunctionDef
 
-    tree = ast.parse(source)
+    tree = ast.parse(source.removeprefix(BOM))
     visitor = _Visitor()
     visitor.visit(tree)
     return visitor.records

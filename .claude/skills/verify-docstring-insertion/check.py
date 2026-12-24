@@ -58,7 +58,7 @@ def fillable(source):
     """Names of the functions fill promises to handle: those under the length limit."""
     lines = lines_of(source)
     names = set()
-    for fn in functions(ast.parse(source)):
+    for fn in functions(ast.parse(source.removeprefix("\ufeff"))):
         code = textwrap.dedent("".join(lines[fn.lineno - 1 : fn.end_lineno]))
         if len(code) < scanner.MAX_CODE_CHARS:
             names.add(fn.name)
@@ -165,7 +165,7 @@ BODIES = ("nested-def", "decorated-class", "comment", "type-comment", "tight-typ
 # Opening files is the slow part, so all seven bodies share one file.
 PLACEMENTS = [
     {"pre": pre, "last_newline": last, "bodies": BODIES}
-    for pre in ("none", "formfeed-1", "formfeed-2", "formfeed-3", "u2028", "cookie-ascii", "cookie-latin-1")
+    for pre in ("none", "formfeed-1", "formfeed-2", "formfeed-3", "u2028", "bom", "cookie-ascii", "cookie-latin-1")
     for last in (True, False)
 ]
 
@@ -215,7 +215,7 @@ def build(shape):
         out += [(base + ln if ln else "") + newlines[(b + t) % len(newlines)] for ln in block]
     if not shape["last_newline"]:
         out[-1] = out[-1].rstrip("\r\n")
-    return "".join(out)
+    return ("\ufeff" if shape["pre"] == "bom" else "") + "".join(out)
 
 
 def text_for(name):
@@ -263,7 +263,7 @@ def check_shapes(shapes):
             except (SyntaxError, ValueError):
                 found.append(("valid", case))
                 continue
-            expected = {fn.name: text_for(fn.name) for fn in functions(ast.parse(source))}
+            expected = {fn.name: text_for(fn.name) for fn in functions(ast.parse(source.removeprefix("\ufeff")))}
             optional = expected.keys() - fillable(source)
             if encoding_of(shape) == "ascii":
                 optional |= {name for name, text in expected.items() if not text.isascii()}
@@ -292,9 +292,11 @@ MUTANTS = {
     "type comment without spaces missed": (inserter, [(r"#[ \t]*type:", r"#[ \t]+type:")]),
     "newlines translated on read": (scanner, [("    return source\n\n\ndef write_source", '    return source.replace("\\r\\n", "\\n")\n\n\ndef write_source')]),
     "coding line ignored on write": (scanner, [("data = source.encode(source_encoding(source))", 'data = source.encode("utf-8")')]),
-    "coding line ignored on read": (scanner, [("data.decode(tokenize.detect_encoding(io.BytesIO(data).readline)[0])", 'data.decode("utf-8")')]),
+    "coding line ignored on read": (scanner, [("data.decode(_detect_encoding(data))", 'data.decode("utf-8")')]),
+    "byte order mark dropped on write": (inserter, [("return bom + new_module.code", "return new_module.code")]),
+    "byte order mark kept in the prompt": (scanner, [("split_lines(source.removeprefix(BOM))", "split_lines(source)")]),
     "unencodable docstring let through": (cli, [("if not can_encode(text, encoding):", "if False:")]),
-    "line numbers used with str.splitlines()": (scanner, [("lines = split_lines(source)", "lines = source.splitlines(keepends=True)")]),
+    "line numbers used with str.splitlines()": (scanner, [("lines = split_lines(source.removeprefix(BOM))", "lines = source.removeprefix(BOM).splitlines(keepends=True)")]),
     "CRLF kept in the prompt": (scanner, [('code.replace("\\r\\n", "\\n").replace("\\r", "\\n")', "code")]),
     "carriage returns kept in the answer": (generator, [('raw = raw.replace("\\r\\n", "\\n").replace("\\r", "\\n")', "raw = raw")]),
     "NUL let through": (generator, [('if "\\0" in text:', "if False:")]),
