@@ -192,6 +192,26 @@ def test_crlf_source_stays_crlf():
     assert docstring_at(new, 1) == text
 
 
+@pytest.mark.parametrize("first, own", [("\n", "\r\n"), ("\r\n", "\n")])
+@pytest.mark.parametrize("text", ["Sum.", "Sum.\n\nMore."])
+def test_docstring_uses_the_newline_of_its_function(first, own, text):
+    lines = {
+        "Sum.": ['    """Sum."""'],
+        "Sum.\n\nMore.": ['    """Sum.', "", "    More.", '    """'],
+    }[text]
+    start = f"import os{first}def f(a):{own}"
+    rest = f"    return a{own}"
+    assert check(start + rest, {2: text}) == start + own.join([*lines, ""]) + rest
+
+
+def test_nested_functions_keep_their_own_newlines():
+    source = "def f(a):\r\n    def g(b):\n        return b\n    return g\r\n"
+    assert check(source, {1: "Outer.", 2: "Inner."}) == (
+        'def f(a):\r\n    """Outer."""\r\n'
+        '    def g(b):\n        """Inner."""\n        return b\n    return g\r\n'
+    )
+
+
 def test_blank_line_has_no_trailing_whitespace():
     source = "class A:\n    def m(self, a):\n        return a\n"
     text = "Sum.\n\nArgs:\n    a: Thing."
@@ -247,6 +267,17 @@ def test_docstring_goes_below_type_comment(above, below, newline):
     fn = ast.parse(new, type_comments=True).body[0]
     assert fn.type_comment == "(int) -> int"
     assert ast.get_docstring(fn) == "Sum."
+
+
+def test_type_comment_in_crlf_function_of_lf_file():
+    before = "import os\n\n\n"
+    head = f"def f(a):\r\n    # a note\r\n    {TYPE}\r\n"
+    rest = "    # another\r\n    return a\r\n"
+    new = check(before + head + rest, {4: "Sum.\n\nMore."})
+    doc = '    """Sum.\r\n\r\n    More.\r\n    """\r\n'
+    assert new == before + head + doc + rest
+    fn = ast.parse(new, type_comments=True).body[1]
+    assert fn.type_comment == "(int) -> int"
 
 
 def test_type_comments_of_nested_functions():

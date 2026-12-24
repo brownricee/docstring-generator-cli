@@ -101,10 +101,15 @@ class _Inserter(cst.CSTTransformer):
             if line_above.comment and _TYPE_COMMENT.match(line_above.comment.value):
                 above = i
 
+        # A file can mix newlines, so use the one that ends the function's
+        # header. libcst stores None there if it is the file's default.
+        newline = original_node.body.header.newline.value or self.newline
+
         try:
             node = cst.SimpleStatementLine(
-                [cst.Expr(cst.SimpleString(_literal(text, indent, self.newline)))],
+                [cst.Expr(cst.SimpleString(_literal(text, indent, newline)))],
                 leading_lines=first.leading_lines[:above],
+                trailing_whitespace=cst.TrailingWhitespace(newline=cst.Newline(newline)),
             )
         except cst.CSTValidationError:
             logger.warning("line %d: could not build a string literal, skipping", line)

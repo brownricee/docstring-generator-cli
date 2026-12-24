@@ -32,7 +32,7 @@ RULES = {
     "only-docstrings-added": "deleting the inserted lines gives back the original file, byte for byte",
     "says-what-was-generated": "the docstring Python reads back is the text that passed is_usable",
     "right-function": "each docstring was generated from the function it was inserted into",
-    "layout": "inserted lines use the file's own newline and the block's own indent",
+    "layout": "inserted lines use the function's own newline and the block's own indent",
     "placement": "a comment right above a docstring is the function's type comment, so other comments stay below",
     "not-dropped": "no function that fill can handle is skipped or lost",
     "no-crash": "fill finishes",
@@ -72,7 +72,7 @@ def same_text(value, text):
     return norm(inspect.cleandoc(value)) == norm(text)
 
 
-def compare(source, new, tree, newline, expected, optional=frozenset()):
+def compare(source, new, tree, expected, optional=frozenset()):
     """Yield (rule, function name) for each rule the rewritten file breaks.
 
     expected maps each function to its text. One in optional may also be left alone.
@@ -95,6 +95,7 @@ def compare(source, new, tree, newline, expected, optional=frozenset()):
             yield ("right-function" if wrong else "says-what-was-generated"), fn.name
         after = new_lines[first.end_lineno]
         indent = re.match(r"[ \t]*", after).group(0)
+        newline = re.search(r"[\r\n]*$", new_lines[first.lineno - 2]).group(0)
         block = [new_lines[i] for i in span]
         if any(not ln.endswith(newline) or ln.endswith("\r" + newline) for ln in block) or any(
             ln.strip() and not ln.startswith(indent) for ln in block
@@ -138,7 +139,7 @@ def check_texts(job):
             return [("valid", {"text": texts[0], "newline": newline})]
         return [v for t in texts for v in check_texts(([t], newline))]
     expected = {f"f{i}": t for i, t in enumerate(texts)}
-    found = list(compare(source, new, tree, newline, expected))
+    found = list(compare(source, new, tree, expected))
     if len(texts) > 1 and any(name == "<file>" for _, name in found):
         return [v for t in texts for v in check_texts(([t], newline))]
     return [(rule, {"text": expected.get(name, texts[0]), "newline": newline}) for rule, name in found]
@@ -153,7 +154,7 @@ TEXTS = {
     "slash": "Doc {} matches \\d+\nand caf\u00e9.",
 }
 SHAPES = {
-    "newline": ["\n", "\r\n"],
+    "newline": ["\n", "\r\n", "mixed"],
     "indent": ["    ", "  ", "\t"],
     "wrapper": ["module", "class", "function", "if"],
     "decorator": ["none", "one", "multiline"],
@@ -174,8 +175,12 @@ def encoding_of(shape):
 
 
 def build(shape):
-    """Return a file with one function per body and entry in TEXTS."""
+    """Return a file with one function per body and entry in TEXTS.
+
+    With mixed newlines, every body and every text gets both CRLF and LF functions.
+    """
     ind = shape["indent"]
+    newlines = ["\r\n", "\n"] if shape["newline"] == "mixed" else [shape["newline"]]
     out = []
     count = int(shape["pre"][-1]) if shape["pre"].startswith("formfeed") else 0
     if shape["pre"].startswith("cookie"):
@@ -187,7 +192,8 @@ def build(shape):
     out += ["\f"] * count
     base = {"module": "", "class": ind, "function": ind, "if": ind}[shape["wrapper"]]
     out += {"module": [], "class": ["class C:"], "function": ["def outer():"], "if": ["if True:"]}[shape["wrapper"]]
-    for body_kind, key in itertools.product(shape["bodies"], TEXTS):
+    out = [ln + newlines[-1] for ln in out]
+    for (b, body_kind), (t, key) in itertools.product(enumerate(shape["bodies"]), enumerate(TEXTS)):
         tag = f"{key}_{BODIES.index(body_kind)}"
         name = f"f_{tag}"
         block = {"none": [], "one": ["@staticmethod"], "multiline": ["@deco(", f"{ind}1,", ")"]}[shape["decorator"]]
@@ -206,9 +212,10 @@ def build(shape):
             "decorated-class": ["@deco", "class K:", f"{ind}pass"],
         }[body_kind]
         block += [ind + ln if ln else "" for ln in body]
-        out += [base + ln if ln else "" for ln in block]
-    nl = shape["newline"]
-    return nl.join(out) + (nl if shape["last_newline"] else "")
+        out += [(base + ln if ln else "") + newlines[(b + t) % len(newlines)] for ln in block]
+    if not shape["last_newline"]:
+        out[-1] = out[-1].rstrip("\r\n")
+    return "".join(out)
 
 
 def text_for(name):
@@ -260,7 +267,7 @@ def check_shapes(shapes):
             optional = expected.keys() - fillable(source)
             if encoding_of(shape) == "ascii":
                 optional |= {name for name, text in expected.items() if not text.isascii()}
-            for rule, name in compare(source, data.decode(encoding_of(shape)), tree, shape["newline"], expected, optional):
+            for rule, name in compare(source, data.decode(encoding_of(shape)), tree, expected, optional):
                 body = BODIES[int(name[-1])] if name.startswith("f_") else ""
                 found.append((rule, {**case, "function": name, "body": body, "text": expected.get(name, "")}))
     return found
@@ -273,6 +280,8 @@ MUTANTS = {
     "raw prefix removed": (inserter, [('prefix = "r" if "\\\\" in text else ""', 'prefix = ""')]),
     "quote style never switched": (inserter, [("""quote = "'''" if text.endswith('"') else '\"\"\"'""", """quote = '\"\"\"'""")]),
     "file newline ignored": (inserter, [("split_lines(source), module.default_newline", 'split_lines(source), "\\n"')]),
+    "function newline ignored": (inserter, [("original_node.body.header.newline.value or self.newline", "self.newline")]),
+    "function newline ignored inside the docstring": (inserter, [("_literal(text, indent, newline)", '_literal(text, indent, "\\n" if self.newline == "\\n" else newline)')]),
     "continuation lines not indented": (inserter, [("indent + line if", "line if")]),
     "nested insertions discarded": (inserter, [("first, *rest = updated_node.body.body", "first, *rest = original_node.body.body")]),
     "docstring appended, not prepended": (inserter, [("[node, first, *rest]", "[first, *rest, node]")]),
