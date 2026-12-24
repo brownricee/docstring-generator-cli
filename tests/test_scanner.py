@@ -50,8 +50,9 @@ def test_scan_file_reports_missing_and_total(tmp_path):
     }
 
 
-def test_scan_file_returns_none_for_unparseable(tmp_path):
-    assert scan_file(write(tmp_path, "def f(:\n")) is None
+def test_scan_file_rejects_unparseable(tmp_path):
+    with pytest.raises(Unsupported, match="could not parse"):
+        scan_file(write(tmp_path, "def f(:\n"))
 
 
 def test_function_source_dedents_a_method(tmp_path):

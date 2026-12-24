@@ -97,6 +97,9 @@ is reported as a skip and the file is left alone. A file that changes while
 `fill --write` is running is also skipped, so that edit is kept. So is a file
 that libcst cannot parse or reproduce byte for byte.
 
+A file that cannot be read, parsed or written is reported as a skip, and the
+run goes on with the next file.
+
 A file with a `coding:` line is read and written in that encoding. A docstring
 that the encoding cannot hold is reported as a skip.
 
