@@ -4,7 +4,7 @@ import re
 import libcst as cst
 from libcst.metadata import PositionProvider
 
-from docgen.astutils import split_lines
+from docgen.astutils import BOM, split_lines
 from docgen.scanner import Unsupported
 
 logger = logging.getLogger(__name__)
@@ -155,6 +155,8 @@ def insert_docstrings(source: str, docstrings: dict[int, str]) -> tuple[str, set
 
 
 def _insert(source: str, docstrings: dict[int, str]) -> tuple[str, set[int]]:
+    bom = BOM if source.startswith(BOM) else ""
+    source = source.removeprefix(BOM)
     try:
         module = cst.parse_module(source)
     except cst.ParserSyntaxError:
@@ -168,4 +170,4 @@ def _insert(source: str, docstrings: dict[int, str]) -> tuple[str, set[int]]:
         docstrings, split_lines(source), module.default_newline
     )
     new_module = cst.MetadataWrapper(module, unsafe_skip_copy=True).visit(transformer)
-    return new_module.code, transformer.inserted
+    return bom + new_module.code, transformer.inserted

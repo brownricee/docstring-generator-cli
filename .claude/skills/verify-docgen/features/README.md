@@ -15,6 +15,7 @@ The maintained list of what a docgen user can do and how to prove each one. Read
 | `oneline.py` | `def one(): return 1`, which fill must refuse |
 | `broken.py` | a syntax error, so the file is reported as a skip |
 | `latin1.py` | declares `coding: latin-1` and holds a non-ASCII byte |
+| `bom.py` | starts with a UTF-8 byte order mark |
 | `formfeed.py` | libcst cannot reproduce it, so fill must refuse the file |
 | `names.py` | a non-ASCII function name, for limited output encodings |
 | `pkg/mod.py` | one undocumented function in a subfolder |

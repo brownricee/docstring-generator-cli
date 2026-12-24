@@ -1,4 +1,5 @@
 import ast
+import codecs
 import io
 import os
 import subprocess
@@ -132,11 +133,12 @@ def test_fill_dry_run_prints_diff_and_changes_nothing(module, stub):
     pytest.param("", "    x = '\x1b[31m'\n", id="color-code"),
     pytest.param("", "    x = 1", id="no-final-newline"),
     pytest.param("# coding: latin-1\n", "    x = 'é'\n", id="latin-1"),
+    pytest.param("\ufeff", "    x = 1\n", id="bom"),
 ])
 @pytest.mark.parametrize("charset", ["cp1252", "utf-8"])
 def test_git_can_apply_the_preview(tmp_path, monkeypatch, stub, charset, head, rest):
     monkeypatch.chdir(tmp_path)
-    encoding = "latin-1" if head else "utf-8"
+    encoding = "latin-1" if "latin-1" in head else "utf-8"
     path = Path("pkg", "ф.py")
     path.parent.mkdir()
     path.write_bytes(f"{head}def f():\n{rest}".encode(encoding))
@@ -426,6 +428,22 @@ def test_docstring_is_written_in_the_encoding_the_file_declares(tmp_path, stub, 
     after = path.read_bytes()
     assert after == before.replace(b"def f():\n", b'def f():\n    """Caf\xe9."""\n')
     assert ast.get_docstring(ast.parse(after).body[-1]) == "Café."
+
+
+@pytest.mark.parametrize("head", ["", "# coding: utf-8\n"], ids=["def-on-line-1", "coding-line"])
+def test_file_with_a_byte_order_mark_is_filled_and_keeps_it(tmp_path, stub, head):
+    path = tmp_path / "m.py"
+    path.write_bytes(codecs.BOM_UTF8 + f"{head}{NO_ARGS}".encode())
+    stub.text = "Café."
+
+    scanned = runner.invoke(app, ["scan", str(path)])
+    filled = runner.invoke(app, ["fill", str(path), "--write"])
+
+    assert "1 of 1 functions missing docstrings" in scanned.output
+    assert "wrote 1 docstring(s)" in filled.output
+    assert stub.calls == [NO_ARGS]
+    expected = f'{head}def f():\n    """Café."""\n    x = 1\n'
+    assert path.read_bytes() == codecs.BOM_UTF8 + expected.encode()
 
 
 @pytest.mark.parametrize("encoding, text", [

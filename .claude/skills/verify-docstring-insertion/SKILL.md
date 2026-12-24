@@ -31,7 +31,7 @@ No model is needed. The first output line names the `docgen` it checked. To chec
 | 2 | Only findings listed in `KNOWN` in `check.py`. There are none now. |
 | 1 | A `NEW BREAK`, or with `--mutants` a broken variant that was not caught. |
 
-Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 23 ways in memory and requires the check to notice each one.
+Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 25 ways in memory and requires the check to notice each one.
 
 ## Rules
 
@@ -61,7 +61,7 @@ It is a real bug if the user's file on disk would show the problem. It is a mode
 
 ## Coverage and sync
 
-Synced at commit `6425eb0`.
+Synced at commit `576b1ee`.
 
 | Check | Covers |
 | --- | --- |
@@ -71,7 +71,7 @@ Synced at commit `6425eb0`.
 What changed since the sync:
 
 ```bash
-git diff 6425eb0 -- docgen/inserter.py docgen/scanner.py docgen/cli.py docgen/generator.py docgen/astutils.py
+git diff 576b1ee -- docgen/inserter.py docgen/scanner.py docgen/cli.py docgen/generator.py docgen/astutils.py
 ```
 
 Move the sync commit forward only after you read that diff, confirm the rules, shapes and `KNOWN` still describe the code, and both commands give the expected exit.
