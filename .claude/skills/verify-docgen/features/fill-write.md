@@ -6,8 +6,10 @@
 
 - `write-file` updates one file.
 - `write-dir` updates a folder, leaving skipped folders alone.
-- `write-skip` names each function it will not fill, with the reason.
+- `write-skip` names each function it will not fill, with the reason. A refusal that covers a whole file names the file.
 - `write-crlf` keeps CRLF files CRLF.
+- `write-encoding` writes in the encoding the file declares.
+- `write-linked` keeps hard links, so every name of a file gets the change.
 - `write-edited` skips a file that changed while fill was running.
 
 ## How to get to it (user POV)
@@ -22,11 +24,16 @@ Preconditions: fresh fixtures for RUN and a cached model.
 - **Second view.** `drive exec RUN rescan -- scan sample.py` Lists only `Accumulator.__init__`: `1 of 4 functions missing docstrings`.
 - **Folder.** `drive exec RUN write-dir -- fill pkg --write` Only `pkg/mod.py` changed. `pkg/.venv/vendored.py` did not.
 - **Skip.** `drive exec RUN skip -- fill oneline.py --write` Exit 0, `skip oneline.py:1 one: one-line body`, no changed files.
+- **Refused file.** `drive exec RUN refused -- fill formfeed.py --write` Exit 0, `skip formfeed.py: libcst could not reproduce the file exactly`, no changed files.
+- **Declared encoding.** `drive exec RUN latin -- fill latin1.py --write` Then read `latin.files/latin1.py` as bytes. It has a docstring, the coding line, and `Caf\xe9` as one byte.
+- **Hard link.** Link first: `.venv/Scripts/python -c "import os,tempfile; d=os.path.join(tempfile.gettempdir(),'verify-docgen','RUN'); os.link(os.path.join(d,'sample.py'), os.path.join(d,'other.py'))"`. Then `drive exec RUN linked -- fill sample.py --write` Both `sample.py` and `other.py` are listed as changed, with the same hash in `linked.json`, and no `.docgen-*` file is left.
 - **CRLF.** `drive exec RUN write-crlf -- fill crlf.py --write` Then open `write-crlf.files/crlf.py` in the evidence folder as bytes. Every line must end in `\r\n`, and none in `\r\r\n`.
 - **Edited mid-run.** With fresh fixtures, start `drive exec RUN edited -- fill sample.py --write` in the background and append a line to the fixture's `sample.py` about 2.5 s later, before generation ends. Exit 0, `skip sample.py: file changed while fill was running`, `wrote 0 docstring(s)`, and the file holds the appended line and no new docstring.
 
 ## Gotchas
 
+- The `cannot be written in <encoding>` skip has no live recipe, because it needs the model to write a character the file cannot hold. `tests/test_cli.py` covers it with a stubbed model. Report it as not proven live.
+- The in-place fallback, used when a new file cannot replace the old one, is covered by tests. Only its hard-link case is driven here.
 - Most editors hide `\r\r\n`. Count the bytes `0d 0d 0a`.
 - `fill` reads every file before it generates anything, so an edit to any target during the run causes a skip. Leave the fixtures alone unless you are proving `write-edited`.
 - For the exhaustive check of what insertion may change, use the `verify-docstring-insertion` skill.

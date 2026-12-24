@@ -14,6 +14,9 @@ The maintained list of what a docgen user can do and how to prove each one. Read
 | `documented.py` | nothing to fill |
 | `oneline.py` | `def one(): return 1`, which fill must refuse |
 | `broken.py` | a syntax error, which is ignored |
+| `latin1.py` | declares `coding: latin-1` and holds a non-ASCII byte |
+| `formfeed.py` | libcst cannot reproduce it, so fill must refuse the file |
+| `names.py` | a non-ASCII function name, for limited output encodings |
 | `pkg/mod.py` | one undocumented function in a subfolder |
 | `pkg/.venv/vendored.py` | must never be scanned or changed |
 
@@ -27,5 +30,5 @@ The maintained list of what a docgen user can do and how to prove each one. Read
 
 - [Scan for gaps](./scan.md): list undocumented functions.
 - [Preview docstrings](./fill-preview.md): `fill` without `--write`, including `--limit`.
-- [Write docstrings](./fill-write.md): `fill --write`, skips, and line endings.
+- [Write docstrings](./fill-write.md): `fill --write`, skips, line endings, encodings and linked files.
 - [Choose or download the model](./model.md): first-run download and `--model`.
