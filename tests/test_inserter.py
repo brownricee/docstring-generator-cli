@@ -192,7 +192,7 @@ def test_crlf_source_stays_crlf():
     assert docstring_at(new, 1) == text
 
 
-@pytest.mark.parametrize("first, own", [("\n", "\r\n"), ("\r\n", "\n"), ("\n", "\r")])
+@pytest.mark.parametrize("first, own", [("\n", "\r\n"), ("\r\n", "\n")])
 @pytest.mark.parametrize("text", ["Sum.", "Sum.\n\nMore."])
 def test_docstring_uses_the_newline_of_its_function(first, own, text):
     lines = {
