@@ -483,3 +483,26 @@ def test_read_only_file_does_not_stop_the_run(tmp_path, stub):
     assert f"skip {paths[1]}: could not write the file" in result.output
     assert [_is_filled(path) for path in paths] == [True, False, True]
     assert "\nwrote 4 docstring(s)" in result.output
+
+
+def test_function_with_too_many_tokens_does_not_stop_the_run(tmp_path, monkeypatch):
+    from docgen import generator
+
+    def llm(prompt, **kwargs):
+        if "MANY_TOKENS" in prompt:  # what llama-cpp-python does for a prompt over n_ctx
+            raise ValueError("Requested tokens (2513) exceed context window of 2048")
+        return {"choices": [{"text": GOOD, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(generator, "load_generator", lambda model_path=None: generator.Generator(llm))
+    first, bad, last = (tmp_path / name for name in ("a.py", "b.py", "c.py"))
+    write_source(first, SOURCE)
+    before = "def big(x):\n    y = 'MANY_TOKENS'\n    return y\n"
+    write_source(bad, before)
+    write_source(last, SOURCE)
+
+    result = runner.invoke(app, ["fill", str(tmp_path), "--write"])
+
+    assert result.exit_code == 0, result.exception
+    assert f"skip {bad}:1 big: function has too many tokens for the model" in result.output
+    assert read_source(bad) == before
+    assert _is_filled(first) and _is_filled(last)
