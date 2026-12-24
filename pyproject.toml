@@ -29,7 +29,11 @@ dependencies = [
     "libcst>=1.1",
     # PyPI has only an sdist (needs a C++ toolchain); the README install line
     # adds llama-cpp-python's prebuilt-wheel index.
-    "llama-cpp-python>=0.3",
+    # The Windows wheels are built for the CPU of the machine that built them.
+    # 0.3.30, 0.3.32, 0.3.33 and 0.3.38 use AVX-512 and crash on CPUs without
+    # it. 0.3.37 has no wheel. Run `docgen fill` on such a CPU before raising
+    # the limit.
+    "llama-cpp-python>=0.3.34,<0.3.37",
 ]
 
 [project.optional-dependencies]

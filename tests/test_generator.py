@@ -1,8 +1,12 @@
 import ast
+import importlib.metadata
+import re
+import sys
 
 import pytest
+from packaging.requirements import Requirement
 
-from docgen.generator import Generator, is_usable, postprocess
+from docgen.generator import Generator, is_usable, load_generator, postprocess
 
 ARGS_RETURNS = "Sum two numbers.\n\nArgs:\n    a: First.\n\nReturns:\n    int: Sum."
 
@@ -213,3 +217,24 @@ def test_carriage_returns_are_normalized(newline):
 
 def test_nul_is_not_usable():
     assert not is_usable("Do a\0thing.", parse("def f():\n    pass\n"))
+
+
+def _install_requirement():
+    requirements = map(Requirement, importlib.metadata.requires("docstring-generator-cli"))
+    return next(r for r in requirements if r.name == "llama-cpp-python")
+
+
+def _hint_requirement(monkeypatch):
+    monkeypatch.setitem(sys.modules, "llama_cpp", None)  # makes the import fail
+    with pytest.raises(SystemExit) as error:
+        load_generator()
+    return Requirement(re.search(r'pip install "?(llama-cpp-python[^" ]*)', str(error.value))[1])
+
+
+@pytest.mark.parametrize("source", ["install", "hint"])
+def test_llama_cpp_versions_that_crash_without_avx512_are_not_allowed(source, monkeypatch):
+    """The Windows wheels of these versions crashed on a Ryzen 5 5600X."""
+    requirement = _install_requirement() if source == "install" else _hint_requirement(monkeypatch)
+    versions = ["0.3.30", "0.3.32", "0.3.33", "0.3.34", "0.3.35", "0.3.36", "0.3.38"]
+
+    assert list(requirement.specifier.filter(versions)) == ["0.3.34", "0.3.35", "0.3.36"]

@@ -13,10 +13,10 @@ Commands below use Windows paths from the repo root. On POSIX use `.venv/bin/pyt
 
 ```bash
 python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[dev]" "llama-cpp-python==0.3.36" --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+.venv/Scripts/python -m pip install -e ".[dev]" --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 ```
 
-Python 3.10 or later. `.venv/` is gitignored. The pin matters: the 0.3.38 Windows wheel died with `0xc000001d` (illegal instruction) on a Ryzen 5 5600X, while 0.3.36 works there.
+Python 3.10 or later. `.venv/` is gitignored. `pyproject.toml` limits llama-cpp-python to versions whose Windows wheel runs on a CPU without AVX-512. Others die there with `0xc000001d` (illegal instruction).
 
 The first `fill` downloads a 1.65 GB model to the user's cache (`%LOCALAPPDATA%\docgen`, `$XDG_CACHE_HOME/docgen` or `~/.cache/docgen`). Later runs reuse it. Ready means `doctor` passes.
 

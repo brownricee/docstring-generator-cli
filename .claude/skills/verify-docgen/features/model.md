@@ -26,4 +26,4 @@ Preconditions: fresh fixtures for RUN. `CACHED` is the model path that `drive do
 ## Gotchas
 
 - A bad `--model` path shows a full traceback, not a short error. That is how it behaves today.
-- A crash with `0xc000001d` right after `loading model...` is the llama-cpp-python wheel, not docgen or the model. See the version pin in `SKILL.md`.
+- A crash with `0xc000001d` right after `loading model...` is the llama-cpp-python wheel, not docgen or the model. See the version limit in `pyproject.toml`.
