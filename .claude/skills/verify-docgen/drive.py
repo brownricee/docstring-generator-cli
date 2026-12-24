@@ -31,6 +31,12 @@ FILES = {
     "documented.py": '"""Nothing to do here."""\n\n\ndef f():\n    """Return one."""\n    return 1\n',
     "oneline.py": "def one(): return 1\n",
     "broken.py": "def nope(:\n",
+    # Bytes are written as they are.
+    "latin1.py": b'# coding: latin-1\n"""Caf\xe9 helpers."""\n\n\ndef double(x):\n    return x * 2\n',
+    # libcst drops the form feed, so fill must leave this file alone.
+    "formfeed.py": b"X = 1\n\x0cdef double(x):\n    return x * 2\n",
+    # A Cyrillic name, which a cp1252 pipe cannot print.
+    "names.py": "def \u0444(): return 1\n",
     "pkg/mod.py": "def double(x):\n    return x * 2\n",
     "pkg/.venv/vendored.py": "def vendored(x):\n    return x\n",
 }
@@ -83,7 +89,7 @@ def start(run):
     for name, text in FILES.items():
         path = work / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        data = text.encode()
+        data = text if isinstance(text, bytes) else text.encode()
         if text in ("\n", "\r\n"):
             sample = (REPO / "examples" / "sample.py").read_bytes()
             data = sample.replace(b"\r\n", b"\n").replace(b"\n", text.encode())
