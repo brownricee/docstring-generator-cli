@@ -122,6 +122,30 @@ def test_fill_dry_run_prints_diff_and_changes_nothing(module, stub):
     assert module.read_bytes() == before
 
 
+@pytest.mark.parametrize("body", [
+    pytest.param("    x = 1\n", id="plain"),
+    pytest.param("    x = 1\r\n", id="crlf-line"),
+    pytest.param("    x = 1\n\f\n", id="form-feed"),
+    pytest.param("    x = '\u2028'\n", id="line-separator"),
+    pytest.param("    x = 1  # a\r    z = 2\n", id="bare-cr"),
+])
+def test_git_can_apply_the_preview(tmp_path, monkeypatch, stub, body):
+    monkeypatch.chdir(tmp_path)
+    path = Path("m.py")
+    path.write_bytes(f"def f():\n{body}y = 2\n".encode("utf-8"))
+    stub.text = "Doc."
+
+    result = runner.invoke(app, ["fill", "m.py"])
+    proc = subprocess.run(
+        ["git", "-c", "core.autocrlf=false", "apply", "-p0"],
+        input=result.stdout_bytes,
+        capture_output=True,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert path.read_bytes() == f'def f():\n    """Doc."""\n{body}y = 2\n'.encode("utf-8")
+
+
 @pytest.mark.parametrize("command", ["scan", "fill"])
 @pytest.mark.parametrize("charset, shown", [("cp1252", r"\u0444"), ("utf-8", "ф")])
 def test_non_ascii_output(tmp_path, stub, command, charset, shown):
