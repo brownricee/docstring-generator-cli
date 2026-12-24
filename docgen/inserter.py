@@ -5,7 +5,7 @@ import libcst as cst
 from libcst.metadata import PositionProvider
 
 from docgen.astutils import BOM, split_lines
-from docgen.scanner import Unsupported
+from docgen.scanner import Unsupported, with_parser_stack
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +149,7 @@ def insert_docstrings(source: str, docstrings: dict[int, str]) -> tuple[str, set
         return source, set()
 
     try:
-        return _insert(source, docstrings)
+        return with_parser_stack(_insert, source, docstrings)
     except RecursionError:
         raise Unsupported("code is nested too deeply") from None
 
