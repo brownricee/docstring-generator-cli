@@ -90,6 +90,10 @@ docgen fill ./somerepo --limit 5               # stop after 5 generations
 docgen fill ./somerepo --model path/to/docgen.gguf
 ```
 
+You can save the diff with `docgen fill examples > docs.diff` and apply it with
+`git apply -p0 docs.diff`. Windows PowerShell 5.1 re-encodes what `>` saves, so
+run the first command in `cmd` or Git Bash there.
+
 The model is a single GGUF file: the LoRA adapter fused into the base model,
 then quantized. It's downloaded to `~/.cache/docgen/` on first use. A generated docstring is only
 inserted if its sections match the function's actual signature; anything else

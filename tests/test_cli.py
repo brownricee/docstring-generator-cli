@@ -1,4 +1,5 @@
 import ast
+import io
 import os
 import subprocess
 import sys
@@ -122,6 +123,57 @@ def test_fill_dry_run_prints_diff_and_changes_nothing(module, stub):
     assert module.read_bytes() == before
 
 
+@pytest.mark.parametrize("head, rest", [
+    pytest.param("", "    x = 1\n", id="plain"),
+    pytest.param("", "    x = 1\r\n", id="crlf-line"),
+    pytest.param("", "    x = 1\n\f\ny = 2\n", id="form-feed"),
+    pytest.param("", "    x = '\u2028'\ny = 2\n", id="line-separator"),
+    pytest.param("", "    x = 1  # a\r    z = 2\ny = 2\n", id="bare-cr"),
+    pytest.param("", "    x = '\x1b[31m'\n", id="color-code"),
+    pytest.param("", "    x = 1", id="no-final-newline"),
+    pytest.param("# coding: latin-1\n", "    x = 'é'\n", id="latin-1"),
+])
+@pytest.mark.parametrize("charset", ["cp1252", "utf-8"])
+def test_git_can_apply_the_preview(tmp_path, monkeypatch, stub, charset, head, rest):
+    monkeypatch.chdir(tmp_path)
+    encoding = "latin-1" if head else "utf-8"
+    path = Path("pkg", "ф.py")
+    path.parent.mkdir()
+    path.write_bytes(f"{head}def f():\n{rest}".encode(encoding))
+    stub.text = "Café."
+
+    result = CliRunner(charset=charset).invoke(app, ["fill", "."])
+    proc = subprocess.run(
+        ["git", "-c", "core.autocrlf=false", "apply", "-p0"],
+        input=result.stdout_bytes,
+        capture_output=True,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert path.read_bytes() == f'{head}def f():\n    """Café."""\n{rest}'.encode(encoding)
+
+
+def test_preview_on_a_terminal_is_readable(tmp_path, monkeypatch, stub):
+    """A terminal shows one encoding, which may not be the file's."""
+
+    class Terminal(io.TextIOWrapper):
+        def isatty(self):
+            return True
+
+    path = tmp_path / "m.py"
+    path.write_bytes("# coding: latin-1\ndef f():\n    x = 'é'\n".encode("latin-1"))
+    stub.text = "Café."
+    stdout = Terminal(io.BytesIO(), encoding="utf-8")
+    monkeypatch.setattr(sys, "stdout", stdout)
+
+    app(["fill", str(path)], standalone_mode=False)
+
+    stdout.flush()
+    shown = stdout.buffer.getvalue().decode("utf-8")
+    assert '+    """Café."""' in shown
+    assert " x = 'é'" in shown
+
+
 @pytest.mark.parametrize("command", ["scan", "fill"])
 @pytest.mark.parametrize("charset, shown", [("cp1252", r"\u0444"), ("utf-8", "ф")])
 def test_non_ascii_output(tmp_path, stub, command, charset, shown):
@@ -132,12 +184,12 @@ def test_non_ascii_output(tmp_path, stub, command, charset, shown):
     result = CliRunner(charset=charset).invoke(app, [command, str(path)])
 
     assert result.exit_code == 0, result.exception
-    assert f"café_{shown}.py" in result.output
-    if command == "fill":
-        assert f"def {shown}(thing):" in result.output
+    if command == "fill":  # a diff holds the file's own bytes, like git's
+        assert "/café_ф.py\n".encode("utf-8") in result.stdout_bytes
+        assert "def ф(thing):\n".encode("utf-8") in result.stdout_bytes
         assert "dry run" in result.output
     else:
-        assert f":1  {shown}" in result.output
+        assert f"café_{shown}.py:1  {shown}" in result.output
     assert path.read_bytes() == source
 
 
