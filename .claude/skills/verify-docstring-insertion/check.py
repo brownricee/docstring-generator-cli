@@ -28,11 +28,12 @@ from docgen import cli, generator, inserter, scanner
 logging.disable(logging.CRITICAL)
 
 RULES = {
-    "valid": "the written file is still valid Python",
+    "valid": "the written file is still valid Python, with type comments on",
     "only-docstrings-added": "deleting the inserted lines gives back the original file, byte for byte",
     "says-what-was-generated": "the docstring Python reads back is the text that passed is_usable",
     "right-function": "each docstring was generated from the function it was inserted into",
     "layout": "inserted lines use the function's own newline and the block's own indent",
+    "placement": "a comment right above a docstring is the function's type comment, so other comments stay below",
     "not-dropped": "no function that fill can handle is skipped or lost",
     "no-crash": "fill finishes",
 }
@@ -100,6 +101,11 @@ def compare(source, new, tree, expected, optional=frozenset()):
             ln.strip() and not ln.startswith(indent) for ln in block
         ):
             yield "layout", fn.name
+        # A type comment left below the docstring breaks "valid" instead.
+        above = new_lines[first.lineno - 2].strip()
+        if not above or above.startswith("#"):
+            if fn.type_comment is None or not above.endswith(fn.type_comment):
+                yield "placement", fn.name
     if "".join(ln for i, ln in enumerate(new_lines) if i not in drop) != source:
         yield "only-docstrings-added", "<file>"
 
@@ -155,8 +161,8 @@ SHAPES = {
     "kind": ["def", "async def"],
     "signature": ["oneline", "multiline", "comment"],
 }
-BODIES = ("nested-def", "decorated-class", "comment", "blank", "statement")
-# Opening files is the slow part, so all five bodies share one file.
+BODIES = ("nested-def", "decorated-class", "comment", "type-comment", "tight-type-comment", "blank", "statement")
+# Opening files is the slow part, so all seven bodies share one file.
 PLACEMENTS = [
     {"pre": pre, "last_newline": last, "bodies": BODIES}
     for pre in ("none", "formfeed-1", "formfeed-2", "formfeed-3", "u2028", "cookie-ascii", "cookie-latin-1")
@@ -199,6 +205,8 @@ def build(shape):
         body = {
             "statement": ["x = 1"],
             "comment": ["# first", "x = 1"],
+            "type-comment": ["# first", "# type: () -> None", "# type: ignore", "x = 1"],
+            "tight-type-comment": ["#type:() -> None", "# last", "x = 1"],
             "blank": ["", "x = 1"],
             "nested-def": [f"def in_{tag}():", f"{ind}pass"],
             "decorated-class": ["@deco", "class K:", f"{ind}pass"],
@@ -251,7 +259,7 @@ def check_shapes(shapes):
                 continue
             data = path.read_bytes()
             try:
-                tree = ast.parse(data)
+                tree = ast.parse(data, type_comments=True)
             except (SyntaxError, ValueError):
                 found.append(("valid", case))
                 continue
@@ -275,8 +283,13 @@ MUTANTS = {
     "function newline ignored": (inserter, [("original_node.body.header.newline.value or self.newline", "self.newline")]),
     "function newline ignored inside the docstring": (inserter, [("_literal(text, indent, newline)", '_literal(text, indent, "\\n" if self.newline == "\\n" else newline)')]),
     "continuation lines not indented": (inserter, [("indent + line if", "line if")]),
-    "nested insertions discarded": (inserter, [("body=[node, *updated_node.body.body]", "body=[node, *original_node.body.body]")]),
-    "docstring appended, not prepended": (inserter, [("[node, *updated_node.body.body]", "[*updated_node.body.body, node]")]),
+    "nested insertions discarded": (inserter, [("first, *rest = updated_node.body.body", "first, *rest = original_node.body.body")]),
+    "docstring appended, not prepended": (inserter, [("[node, first, *rest]", "[first, *rest, node]")]),
+    "docstring above the type comment": (inserter, [("above = i\n", "above = 0\n")]),
+    "docstring below every comment": (inserter, [("above = 0\n", "above = len(first.leading_lines)\n")]),
+    "docstring below comments after the type comment": (inserter, [("above = i\n", "above = len(first.leading_lines)\n")]),
+    "type: ignore taken for a type comment": (inserter, [(r"(?![ \t]*ignore(?![A-Za-z0-9\x80-\U0010ffff]))", "")]),
+    "type comment without spaces missed": (inserter, [(r"#[ \t]*type:", r"#[ \t]+type:")]),
     "newlines translated on read": (scanner, [("    return source\n\n\ndef write_source", '    return source.replace("\\r\\n", "\\n")\n\n\ndef write_source')]),
     "coding line ignored on write": (scanner, [("data = source.encode(source_encoding(source))", 'data = source.encode("utf-8")')]),
     "coding line ignored on read": (scanner, [("data.decode(tokenize.detect_encoding(io.BytesIO(data).readline)[0])", 'data.decode("utf-8")')]),

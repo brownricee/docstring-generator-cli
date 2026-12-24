@@ -31,15 +31,16 @@ No model is needed. The first output line names the `docgen` it checked. To chec
 | 2 | Only findings listed in `KNOWN` in `check.py`. There are none now. |
 | 1 | A `NEW BREAK`, or with `--mutants` a broken variant that was not caught. |
 
-Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 18 ways in memory and requires the check to notice each one.
+Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 23 ways in memory and requires the check to notice each one.
 
 ## Rules
 
-- `valid`: the written bytes parse as Python.
+- `valid`: the written bytes parse as Python, with type comments on.
 - `only-docstrings-added`: deleting the inserted lines gives back the original file, byte for byte.
 - `says-what-was-generated`: the docstring Python reads back is the text that passed `is_usable`. Line-ending style and whitespace on blank lines are ignored.
 - `right-function`: the docstring was generated from the function it sits in.
 - `layout`: inserted lines use the newline of the function they are in and the block's indent.
+- `placement`: the line right above a docstring is the end of the `def` line or the function's type comment. Other comments, blank lines and `# type: ignore` stay below the docstring, unless they were above the type comment.
 - `not-dropped`: no function under `MAX_CODE_CHARS` with a body on its own lines is skipped, unless the file's encoding cannot hold its docstring.
 - `no-crash`: `fill` finishes.
 
@@ -60,7 +61,7 @@ It is a real bug if the user's file on disk would show the problem. It is a mode
 
 ## Coverage and sync
 
-Synced at commit `185fc31`.
+Synced at commit `1c12b39`.
 
 | Check | Covers |
 | --- | --- |
@@ -70,7 +71,7 @@ Synced at commit `185fc31`.
 What changed since the sync:
 
 ```bash
-git diff 185fc31 -- docgen/inserter.py docgen/scanner.py docgen/cli.py docgen/generator.py docgen/astutils.py
+git diff 1c12b39 -- docgen/inserter.py docgen/scanner.py docgen/cli.py docgen/generator.py docgen/astutils.py
 ```
 
 Move the sync commit forward only after you read that diff, confirm the rules, shapes and `KNOWN` still describe the code, and both commands give the expected exit.
