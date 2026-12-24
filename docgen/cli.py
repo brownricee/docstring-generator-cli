@@ -3,6 +3,7 @@ import difflib
 import importlib.metadata
 import itertools
 import pathlib
+import sys
 from typing import Optional
 
 import typer
@@ -38,7 +39,11 @@ def main(
         help="Show the version and exit.",
     ),
 ):
-    pass
+    # A pipe or file on Windows often uses cp1252, which cannot hold every name.
+    # Python's default there is "surrogateescape", or "strict" if PYTHONIOENCODING
+    # is set. Any other value is the user's choice.
+    if sys.stdout is not None and sys.stdout.errors in ("strict", "surrogateescape"):
+        sys.stdout.reconfigure(errors="backslashreplace")
 
 
 PathArg = typer.Argument(..., exists=True, help="File or directory to process.")

@@ -1,7 +1,9 @@
 import ast
+import os
 import subprocess
 import sys
 import textwrap
+import types
 from pathlib import Path
 
 import pytest
@@ -118,6 +120,74 @@ def test_fill_dry_run_prints_diff_and_changes_nothing(module, stub):
     assert "+++" in result.output and '+    """Summary line.' in result.output
     assert "dry run" in result.output
     assert module.read_bytes() == before
+
+
+@pytest.mark.parametrize("command", ["scan", "fill"])
+@pytest.mark.parametrize("charset, shown", [("cp1252", r"\u0444"), ("utf-8", "ф")])
+def test_non_ascii_output(tmp_path, stub, command, charset, shown):
+    path = tmp_path / "café_ф.py"
+    source = "def ф(thing):\n    return thing + 1\n".encode("utf-8")
+    path.write_bytes(source)
+
+    result = CliRunner(charset=charset).invoke(app, [command, str(path)])
+
+    assert result.exit_code == 0, result.exception
+    assert f"café_{shown}.py" in result.output
+    if command == "fill":
+        assert f"def {shown}(thing):" in result.output
+        assert "dry run" in result.output
+    else:
+        assert f":1  {shown}" in result.output
+    assert path.read_bytes() == source
+
+
+@pytest.mark.parametrize("charset, name", [("euc_kr", "\u3164é"), ("iso2022_jp", "日本é")])
+def test_escapes_only_what_stdout_cannot_encode(tmp_path, monkeypatch, charset, name):
+    """Python cannot decode its own euc_kr U+3164, and iso2022_jp is stateful."""
+    monkeypatch.chdir(tmp_path)
+    Path(f"{name}.py").write_text("def f():\n    x = 1\n", encoding="utf-8")
+
+    result = CliRunner(charset=charset).invoke(app, ["scan", f"{name}.py"])
+
+    assert result.exit_code == 0, result.exception
+    assert result.stdout_bytes.startswith(f"{name}.py:1  f".encode(charset, "backslashreplace"))
+
+
+def test_default_pipe_encoding(tmp_path):
+    """A real pipe: on Windows its error handler is not the one CliRunner uses."""
+    path = tmp_path / "ф.py"
+    path.write_text("def ф():\n    x = 1\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+
+    proc = subprocess.run(
+        [sys.executable, "-c", "from docgen.cli import app; app()", "scan", str(path)],
+        capture_output=True,
+        cwd=REPO_ROOT,
+        env=env,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert b"1 of 1 functions" in proc.stdout
+
+
+def test_model_download_message_on_limited_stdout(tmp_path, monkeypatch):
+    from docgen import generator
+
+    def download(url, tmp):
+        tmp.write_bytes(b"")
+        return generator.MODEL_SHA256
+
+    monkeypatch.setattr(generator, "CACHE_DIR", tmp_path / "ф")
+    monkeypatch.setattr(generator, "_download", download)
+    llama = types.SimpleNamespace(Llama=lambda **kwargs: None)
+    monkeypatch.setitem(sys.modules, "llama_cpp", llama)
+    path = tmp_path / "m.py"
+    path.write_text("def f(): return 1\n")  # one-line body, so nothing is generated
+
+    result = CliRunner(charset="cp1252").invoke(app, ["fill", str(path)])
+
+    assert result.exit_code == 0, result.exception
+    assert r"\u0444" in result.output
 
 
 def test_fill_write_applies_and_output_parses(module, stub):
