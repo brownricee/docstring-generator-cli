@@ -171,7 +171,7 @@ def encoding_of(shape):
 def build(shape):
     """Return a file with one function per body and entry in TEXTS.
 
-    With mixed newlines, functions alternate between CRLF and LF.
+    With mixed newlines, every body and every text gets both CRLF and LF functions.
     """
     ind = shape["indent"]
     newlines = ["\r\n", "\n"] if shape["newline"] == "mixed" else [shape["newline"]]
@@ -187,7 +187,7 @@ def build(shape):
     base = {"module": "", "class": ind, "function": ind, "if": ind}[shape["wrapper"]]
     out += {"module": [], "class": ["class C:"], "function": ["def outer():"], "if": ["if True:"]}[shape["wrapper"]]
     out = [ln + newlines[-1] for ln in out]
-    for i, (body_kind, key) in enumerate(itertools.product(shape["bodies"], TEXTS)):
+    for (b, body_kind), (t, key) in itertools.product(enumerate(shape["bodies"]), enumerate(TEXTS)):
         tag = f"{key}_{BODIES.index(body_kind)}"
         name = f"f_{tag}"
         block = {"none": [], "one": ["@staticmethod"], "multiline": ["@deco(", f"{ind}1,", ")"]}[shape["decorator"]]
@@ -204,7 +204,7 @@ def build(shape):
             "decorated-class": ["@deco", "class K:", f"{ind}pass"],
         }[body_kind]
         block += [ind + ln if ln else "" for ln in body]
-        out += [(base + ln if ln else "") + newlines[i % len(newlines)] for ln in block]
+        out += [(base + ln if ln else "") + newlines[(b + t) % len(newlines)] for ln in block]
     if not shape["last_newline"]:
         out[-1] = out[-1].rstrip("\r\n")
     return "".join(out)
@@ -273,6 +273,7 @@ MUTANTS = {
     "quote style never switched": (inserter, [("""quote = "'''" if text.endswith('"') else '\"\"\"'""", """quote = '\"\"\"'""")]),
     "file newline ignored": (inserter, [("split_lines(source), module.default_newline", 'split_lines(source), "\\n"')]),
     "function newline ignored": (inserter, [("original_node.body.header.newline.value or self.newline", "self.newline")]),
+    "function newline ignored inside the docstring": (inserter, [("_literal(text, indent, newline)", '_literal(text, indent, "\\n" if self.newline == "\\n" else newline)')]),
     "continuation lines not indented": (inserter, [("indent + line if", "line if")]),
     "nested insertions discarded": (inserter, [("body=[node, *updated_node.body.body]", "body=[node, *original_node.body.body]")]),
     "docstring appended, not prepended": (inserter, [("[node, *updated_node.body.body]", "[*updated_node.body.body, node]")]),
