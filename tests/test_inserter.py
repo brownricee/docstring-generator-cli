@@ -221,3 +221,51 @@ def test_form_feed_does_not_shift_the_indent_lookup():
     new, inserted = insert_docstrings(source, {4: "One.\n\nTwo."})
     assert inserted == {4}
     assert '        """One.\n\n        Two.\n        """\n' in new
+
+
+TYPE = "# type: (int) -> int"
+
+
+@pytest.mark.parametrize(
+    "above, below",
+    [
+        ([f"    {TYPE}"], []),
+        (["    # a note", "", f"    {TYPE}"], []),
+        (["    # type: ignore", f"    {TYPE}"], []),
+        ([f"    {TYPE}"], ["", "    # a note"]),
+        ([f"    {TYPE}"], ["    @decorated"]),
+        (["    #type:(int) -> int"], []),
+        ([TYPE], []),
+    ],
+)
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_docstring_goes_below_type_comment(above, below, newline):
+    rest = below + ["    def g():", "        return a", "    return g"]
+    source = newline.join(["def f(a):", *above, *rest, ""])
+    new = check(source, {1: "Sum."})
+    assert new == newline.join(["def f(a):", *above, '    """Sum."""', *rest, ""])
+    fn = ast.parse(new, type_comments=True).body[0]
+    assert fn.type_comment == "(int) -> int"
+    assert ast.get_docstring(fn) == "Sum."
+
+
+def test_type_comments_of_nested_functions():
+    source = (
+        "def f(a):\n"
+        f"    {TYPE}\n"
+        "    def g(b):\n"
+        f"        {TYPE}\n"
+        "        return b\n"
+        "    return g(a)\n"
+    )
+    new = check(source, {1: "Outer.", 3: "Inner."})
+    outer = ast.parse(new, type_comments=True).body[0]
+    inner = outer.body[1]
+    assert [fn.type_comment for fn in (outer, inner)] == ["(int) -> int"] * 2
+    assert [ast.get_docstring(fn) for fn in (outer, inner)] == ["Outer.", "Inner."]
+
+
+@pytest.mark.parametrize("comment", ["# type: ignore", "# type: ignore[misc]", "# type : int"])
+def test_docstring_goes_above_other_type_like_comments(comment):
+    new = check(f"def f(a):\n    {comment}\n    return a\n", {1: "Sum."})
+    assert new == f'def f(a):\n    """Sum."""\n    {comment}\n    return a\n'
