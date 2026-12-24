@@ -3,6 +3,7 @@ import difflib
 import importlib.metadata
 import io
 import itertools
+import os
 import pathlib
 import sys
 from typing import Optional
@@ -74,6 +75,28 @@ def _scan_files(path: pathlib.Path):
         yield file, source, missing, count
 
 
+def _echo_diff(file: pathlib.Path, source: str, new_source: str, encoding: str) -> None:
+    """Print a diff of the file's bytes that `git apply -p0` accepts."""
+    name = os.fsencode(file.as_posix())
+    lines = difflib.diff_bytes(
+        difflib.unified_diff,
+        # BytesIO ends a line only at \n, as git does. splitlines() does not.
+        list(io.BytesIO(source.encode(encoding))),
+        list(io.BytesIO(new_source.encode(encoding))),
+        fromfile=name,
+        tofile=name,
+    )
+    diff = b"".join(
+        line if line.endswith(b"\n") else line + b"\n\\ No newline at end of file\n"
+        for line in lines
+    )
+    # As text, a pipe or file would get stdout's encoding, and \r\n on Windows.
+    if hasattr(sys.stdout, "buffer") and not sys.stdout.isatty():
+        typer.echo(diff)
+    else:
+        typer.echo(diff.decode(encoding, "replace"))
+
+
 @app.command()
 def scan(path: pathlib.Path = PathArg):
     """List functions that have no docstring. Loads no model."""
@@ -103,10 +126,6 @@ def fill(
 
     Prints a diff by default; pass --write to modify files.
     """
-    # Windows would end each diff line with \r\n, and git would not apply it.
-    if not write and isinstance(sys.stdout, io.TextIOWrapper):
-        sys.stdout.reconfigure(newline="\n")
-
     targets = []
     for file, source, missing, _ in _scan_files(path):
         if missing:
@@ -191,14 +210,7 @@ def fill(
                 written += len(inserted)
                 typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")
             else:
-                diff = difflib.unified_diff(
-                    # A diff line ends only at \n. str.splitlines() also splits elsewhere.
-                    list(io.StringIO(source)),
-                    list(io.StringIO(new_source)),
-                    fromfile=str(file),
-                    tofile=str(file),
-                )
-                typer.echo("".join(diff))
+                _echo_diff(file, source, new_source, encoding)
 
         pending.clear()
 
