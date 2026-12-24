@@ -192,6 +192,26 @@ def test_crlf_source_stays_crlf():
     assert docstring_at(new, 1) == text
 
 
+@pytest.mark.parametrize("first, own", [("\n", "\r\n"), ("\r\n", "\n")])
+@pytest.mark.parametrize("text", ["Sum.", "Sum.\n\nMore."])
+def test_docstring_uses_the_newline_of_its_function(first, own, text):
+    lines = {
+        "Sum.": ['    """Sum."""'],
+        "Sum.\n\nMore.": ['    """Sum.', "", "    More.", '    """'],
+    }[text]
+    start = f"import os{first}def f(a):{own}"
+    rest = f"    return a{own}"
+    assert check(start + rest, {2: text}) == start + own.join([*lines, ""]) + rest
+
+
+def test_nested_functions_keep_their_own_newlines():
+    source = "def f(a):\r\n    def g(b):\n        return b\n    return g\r\n"
+    assert check(source, {1: "Outer.", 2: "Inner."}) == (
+        'def f(a):\r\n    """Outer."""\r\n'
+        '    def g(b):\n        """Inner."""\n        return b\n    return g\r\n'
+    )
+
+
 def test_blank_line_has_no_trailing_whitespace():
     source = "class A:\n    def m(self, a):\n        return a\n"
     text = "Sum.\n\nArgs:\n    a: Thing."
