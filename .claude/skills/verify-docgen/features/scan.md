@@ -6,7 +6,7 @@
 
 - `scan-dir` scans a folder and its subfolders.
 - `scan-file` scans one file.
-- `scan-skip` leaves out virtualenvs, VCS folders, build output, and files that it cannot read, decode or parse.
+- `scan-skip` leaves out virtualenvs, VCS folders and build output. It names each file that it cannot read, decode or parse, with the reason.
 - `scan-encoding` reads a file in the encoding it declares, and prints a `\uXXXX` escape for a name that the output encoding cannot hold.
 - `scan-missing` rejects a path that does not exist.
 
@@ -20,7 +20,7 @@
 Preconditions: fresh fixtures for RUN.
 
 - **Folder.** `drive exec RUN scan -- scan .` Exit 0 in under about 2 s, last line `11 of 14 functions missing docstrings`, no changed files.
-- **Skips.** In the same output, `vendored` and `broken.py` do not appear.
+- **Skips.** In the same output, `vendored` does not appear, and `skip broken.py: could not parse the file` does.
 - **File.** `drive exec RUN scan-file -- scan sample.py` Lists `word_count` at line 22, `Accumulator.__init__` at 32 and `Accumulator.add` at 35, then `3 of 4 functions missing docstrings`.
 - **Declared encoding.** In the folder output, `latin1.py:5  double` appears.
 - **Limited output encoding.** `PYTHONIOENCODING=cp1252 drive exec RUN scan-cp1252 -- scan names.py` Exit 0 and `names.py:1  \u0444`, with no traceback. In PowerShell, set `$env:PYTHONIOENCODING` first and remove it after.
@@ -28,6 +28,6 @@ Preconditions: fresh fixtures for RUN.
 
 ## Gotchas
 
-- Scan never says that it ignored a file. Only the count shows it.
+- The total leaves out the functions of a skipped file.
 - `drive.py` forces UTF-8 output. Only `PYTHONIOENCODING` overrides it, so the normal recipes never reach the escapes.
 - A folder on the skip list is still scanned when it is the path you name.

@@ -142,11 +142,19 @@ def insert_docstrings(source: str, docstrings: dict[int, str]) -> tuple[str, set
         tuple: The new source, and the set of lines actually inserted at.
 
     Raises:
-        Unsupported: If libcst cannot parse the file or reproduce it exactly.
+        Unsupported: If libcst cannot parse the file or reproduce it exactly,
+            or the code is nested too deeply for it.
     """
     if not docstrings:
         return source, set()
 
+    try:
+        return _insert(source, docstrings)
+    except RecursionError:
+        raise Unsupported("code is nested too deeply") from None
+
+
+def _insert(source: str, docstrings: dict[int, str]) -> tuple[str, set[int]]:
     try:
         module = cst.parse_module(source)
     except cst.ParserSyntaxError:

@@ -415,3 +415,94 @@ def test_file_whose_encoding_cannot_be_kept_is_left_alone(tmp_path, stub, before
     assert result.exit_code == 0
     assert odd.read_bytes() == before
     assert "wrote 2 docstring(s)" in result.output
+
+
+def _is_filled(path):
+    return '"""Summary line.' in read_source(path)
+
+
+UNSCANNABLE = [
+    pytest.param(b"x = 1\0\n" + NO_ARGS.encode(), "could not parse", id="nul"),
+    pytest.param(b"def f(:\n", "could not parse", id="syntax-error"),
+    pytest.param(b"NAME = '\xff'\n" + NO_ARGS.encode(), "could not read", id="undecodable"),
+    pytest.param(f"{NO_ARGS}Y = {'+'.join('1' * 3000)}\n".encode(), "code is nested too deeply", id="long-sum"),
+    # Python's parser raises MemoryError here, not RecursionError.
+    pytest.param(f"{NO_ARGS}Y = {'-' * 20000}1\n".encode(), "code is nested too deeply", id="parser-stack"),
+]
+
+
+@pytest.mark.parametrize("before, reason", UNSCANNABLE)
+@pytest.mark.parametrize("command", [["scan"], ["fill", "--write"]], ids=["scan", "fill"])
+def test_file_that_cannot_be_scanned_does_not_stop_the_run(tmp_path, stub, command, before, reason):
+    first, bad, last = (tmp_path / name for name in ("a.py", "b.py", "c.py"))
+    write_source(first, SOURCE)
+    bad.write_bytes(before)
+    write_source(last, SOURCE)
+
+    result = runner.invoke(app, [*command, str(tmp_path)])
+
+    assert result.exit_code == 0, result.exception
+    assert f"skip {bad}: {reason}" in result.output
+    assert bad.read_bytes() == before
+    if command == ["scan"]:
+        assert "4 of 6 functions missing docstrings" in result.output
+    else:
+        assert _is_filled(first) and _is_filled(last)
+
+
+@pytest.mark.parametrize("extra", [
+    pytest.param(f"def g(x):\n    y = {' + '.join('1' * 400)}\n    return x\n", id="long-sum"),
+    # These are flat for ast and nested for libcst.
+    pytest.param(f"Y = {' and '.join('1' * 400)}\n", id="and-chain"),
+    pytest.param("Y = (" + "'a'\n" * 1000 + ")\n", id="joined-strings"),
+])
+def test_file_too_deep_to_rewrite_does_not_stop_the_run(tmp_path, stub, extra):
+    first, bad, last = (tmp_path / name for name in ("a.py", "b.py", "c.py"))
+    for path in (first, last):
+        write_source(path, SOURCE)
+    write_source(bad, SOURCE + extra)
+
+    result = runner.invoke(app, ["fill", str(tmp_path), "--write"])
+
+    assert result.exit_code == 0, result.exception
+    assert f"skip {bad}: " in result.output
+    assert read_source(bad) == SOURCE + extra
+    assert _is_filled(first) and _is_filled(last)
+
+
+def test_read_only_file_does_not_stop_the_run(tmp_path, stub):
+    paths = [tmp_path / name for name in ("a.py", "b.py", "c.py")]
+    for path in paths:
+        write_source(path, SOURCE)
+    paths[1].chmod(0o444)
+
+    result = runner.invoke(app, ["fill", str(tmp_path), "--write"])
+    paths[1].chmod(0o644)
+
+    assert result.exit_code == 0, result.exception
+    assert f"skip {paths[1]}: could not write the file" in result.output
+    assert [_is_filled(path) for path in paths] == [True, False, True]
+    assert "\nwrote 4 docstring(s)" in result.output
+
+
+def test_function_with_too_many_tokens_does_not_stop_the_run(tmp_path, monkeypatch):
+    from docgen import generator
+
+    def llm(prompt, **kwargs):
+        if "MANY_TOKENS" in prompt:  # what llama-cpp-python does for a prompt over n_ctx
+            raise ValueError("Requested tokens (2513) exceed context window of 2048")
+        return {"choices": [{"text": GOOD, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(generator, "load_generator", lambda model_path=None: generator.Generator(llm))
+    first, bad, last = (tmp_path / name for name in ("a.py", "b.py", "c.py"))
+    write_source(first, SOURCE)
+    before = "def big(x):\n    y = 'MANY_TOKENS'\n    return y\n"
+    write_source(bad, before)
+    write_source(last, SOURCE)
+
+    result = runner.invoke(app, ["fill", str(tmp_path), "--write"])
+
+    assert result.exit_code == 0, result.exception
+    assert f"skip {bad}:1 big: function has too many tokens for the model" in result.output
+    assert read_source(bad) == before
+    assert _is_filled(first) and _is_filled(last)

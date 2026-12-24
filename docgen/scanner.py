@@ -1,6 +1,5 @@
 import ast
 import io
-import logging
 import os
 import shutil
 import textwrap
@@ -9,8 +8,6 @@ from pathlib import Path
 
 from docgen.astutils import FuncDef, scan_source, split_lines
 
-logger = logging.getLogger(__name__)
-
 # is_reasonable_length's own bound, reused deliberately: the model provably
 # never saw a function longer than this, so prompting with one is out of
 # distribution (and slow).
@@ -18,7 +15,7 @@ MAX_CODE_CHARS = 2000
 
 
 class Unsupported(Exception):
-    """A function the tool cannot handle. The message is the reason to report."""
+    """A file or function the tool cannot handle. The message is the reason to report."""
 
 
 SKIP_DIRS = frozenset({
@@ -140,7 +137,7 @@ def _overwrite(target: Path, data: bytes) -> None:
         raise
 
 
-def scan_file(path: Path) -> tuple[str, list[dict], int] | None:
+def scan_file(path: Path) -> tuple[str, list[dict], int]:
     """Read and scan one file.
 
     Args:
@@ -148,20 +145,24 @@ def scan_file(path: Path) -> tuple[str, list[dict], int] | None:
 
     Returns:
         tuple: The source text, the records for functions with no docstring,
-        and the total number of functions found. None if the file could not be
-        read or parsed.
+        and the total number of functions found.
+
+    Raises:
+        Unsupported: If the file could not be read or parsed, with the reason.
     """
     try:
         source = read_source(path)
-    except (UnicodeError, OSError):
-        logger.debug("unreadable file: %s", path)
-        return None
+    except OSError as exc:
+        raise Unsupported(f"could not read the file ({exc.strerror})") from None
+    except UnicodeError as exc:
+        raise Unsupported(f"could not read the file ({exc})") from None
 
     try:
         records = scan_source(source, str(path))
-    except SyntaxError:
-        logger.debug("unparseable file: %s", path)
-        return None
+    except (SyntaxError, ValueError) as exc:  # Python 3.10 raises ValueError for a NUL
+        raise Unsupported(f"could not parse the file ({exc})") from None
+    except (RecursionError, MemoryError):  # MemoryError: Python's parser stack is full
+        raise Unsupported("code is nested too deeply") from None
 
     return source, [r for r in records if not r["has_docstring"]], len(records)
 

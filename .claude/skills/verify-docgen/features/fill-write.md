@@ -11,6 +11,7 @@
 - `write-encoding` writes in the encoding the file declares.
 - `write-linked` keeps hard links, so every name of a file gets the change.
 - `write-edited` skips a file that changed while fill was running.
+- `write-continues` skips a file that it cannot read, parse or write, and fills the files after it.
 
 ## How to get to it (user POV)
 
@@ -25,6 +26,7 @@ Preconditions: fresh fixtures for RUN and a cached model.
 - **Folder.** `drive exec RUN write-dir -- fill pkg --write` Only `pkg/mod.py` changed. `pkg/.venv/vendored.py` did not.
 - **Skip.** `drive exec RUN skip -- fill oneline.py --write` Exit 0, `skip oneline.py:1 one: one-line body`, no changed files.
 - **Refused file.** `drive exec RUN refused -- fill formfeed.py --write` Exit 0, `skip formfeed.py: libcst could not reproduce the file exactly`, no changed files.
+- **Bad file.** Make the fixture `latin1.py` read-only, then `drive exec RUN continues -- fill . --write` Exit 0, `skip broken.py: could not parse the file`, `skip latin1.py: could not write the file`, and `sample.py`, which comes after both, changed. Make `latin1.py` writable again before cleanup.
 - **Declared encoding.** `drive exec RUN latin -- fill latin1.py --write` Then read `latin.files/latin1.py` as bytes. It has a docstring, the coding line, and `Caf\xe9` as one byte.
 - **Hard link.** Link first: `.venv/Scripts/python -c "import os,tempfile; d=os.path.join(tempfile.gettempdir(),'verify-docgen','RUN'); os.link(os.path.join(d,'sample.py'), os.path.join(d,'other.py'))"`. Then `drive exec RUN linked -- fill sample.py --write` Both `sample.py` and `other.py` are listed as changed, with the same hash in `linked.json`, and no `.docgen-*` file is left.
 - **CRLF.** `drive exec RUN write-crlf -- fill crlf.py --write` Then open `write-crlf.files/crlf.py` in the evidence folder as bytes. Every line must end in `\r\n`, and none in `\r\r\n`.

@@ -62,16 +62,23 @@ def _unchanged(file: pathlib.Path, source: str) -> bool:
         return False
 
 
+def _scan_files(path: pathlib.Path):
+    """Yield (file, source, missing, count) for each file, reporting the ones skipped."""
+    for file in iter_py_files(path):
+        try:
+            source, missing, count = scan_file(file)
+        except Unsupported as exc:
+            typer.echo(f"  skip {file}: {exc}")
+            continue
+        yield file, source, missing, count
+
+
 @app.command()
 def scan(path: pathlib.Path = PathArg):
     """List functions that have no docstring. Loads no model."""
     total = 0
     gaps = 0
-    for file in iter_py_files(path):
-        result = scan_file(file)
-        if result is None:
-            continue
-        _, missing, count = result
+    for file, _, missing, count in _scan_files(path):
         total += count
         for record in missing:
             gaps += 1
@@ -96,11 +103,7 @@ def fill(
     Prints a diff by default; pass --write to modify files.
     """
     targets = []
-    for file in iter_py_files(path):
-        result = scan_file(file)
-        if result is None:
-            continue
-        source, missing, _ = result
+    for file, source, missing, _ in _scan_files(path):
         if missing:
             targets.append((file, source, missing))
 
@@ -138,6 +141,9 @@ def fill(
 
             docstrings = {}
             for (_, _, record, where, _, fn), raw in group:
+                if raw is None:
+                    typer.echo(f"  skip {where}: function has too many tokens for the model")
+                    continue
                 text = gen.postprocess(raw)
                 if not gen.is_usable(text, fn):
                     typer.echo(f"  skip {where}: generated docstring failed validation")
@@ -172,7 +178,11 @@ def fill(
                 if not _unchanged(file, source):
                     typer.echo(f"  skip {file}: file changed while fill was running")
                     continue
-                write_source(file, new_source)
+                try:
+                    write_source(file, new_source)
+                except OSError as exc:
+                    typer.echo(f"  skip {file}: could not write the file ({exc.strerror})")
+                    continue
                 written += len(inserted)
                 typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")
             else:
