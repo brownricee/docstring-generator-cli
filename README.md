@@ -1,73 +1,30 @@
 # docstring-generator-cli
 
-A pip-installable CLI that scans a Python codebase for functions missing
-docstrings and generates them with a fine-tuned language model.
+`docgen` finds the Python functions in your code that have no docstring and
+writes Google-style docstrings for them. It uses a small language model that
+runs on your CPU, so your code stays on your machine.
 
-Most open-source repos aren't fully undocumented — they have a handful of
-gaps. This tool finds and fills exactly those gaps rather than assuming a repo
-needs docs from scratch.
+It leaves existing docstrings alone, and changes no files unless you pass
+`--write`.
 
-## How it works
+## Install
 
-1. **Data** — (Google-style, function, docstring) pairs sourced from
-   CodeSearchNet Python, filtered to a single consistent docstring style and
-   cleaned aggressively for quality over volume.
-2. **Model** — a small open code model (Qwen2.5-Coder) fine-tuned with LoRA,
-   implemented from scratch in PyTorch: a custom `LoRALinear` module wraps the
-   frozen attention projection layers with trainable low-rank matrices, so
-   only a small fraction of parameters are trained.
-
-## Project structure
-
-```
-docstring-generator-cli/
-├── docgen/                # The installable package (this is what ships)
-│   ├── cli.py             # `docgen scan` / `docgen fill`
-│   ├── scanner.py         # Finds undocumented functions, prepares prompt input
-│   ├── generator.py       # Runs the model, cleans and validates its output
-│   ├── inserter.py        # libcst insertion -- preserves the rest of the file exactly
-│   ├── model.py           # Base model + LoRA + adapter loading (training/export only)
-│   ├── lora.py            # LoRALinear module (LoRA adapter for an nn.Linear layer)
-│   ├── prompt.py          # build_prompt -- the single definition, shared with training
-│   └── astutils.py        # AST helpers + Google-style section checks
-├── training/              # Not shipped; imports from docgen
-│   ├── data_pipeline.py   # Filters CodeSearchNet down to clean, Google-style (code, docstring) pairs
-│   ├── train.py           # Training loop
-│   ├── load_adapter.py    # Loads the base model + trained LoRA adapter for inference
-│   ├── export_gguf.py     # Fuses the adapter into the base model for GGUF conversion
-│   └── evaluate.py        # Base-vs-fine-tuned (or torch-vs-GGUF) comparison on held-out test.jsonl
-├── data/                  # Generated train/val/test JSONL (committed, so Colab clones get it)
-├── checkpoints/           # Trained LoRA weights (gitignored -- see "Getting the trained weights")
-├── tests/                 # Run with `pytest` -- no model required
-├── examples/sample.py     # A small partially-documented module to try the CLI on
-├── pyproject.toml         # Packaging; `pip install -e .` provides the `docgen` command
-├── requirements.txt       # Training deps
-├── requirements-data.txt  # Dataset-building deps (data_pipeline.py only)
-├── LICENSE
-└── README.md
-```
-
-`docgen/` owns everything both halves need — the prompt above all, which must
-be identical at training and inference time. Training imports from `docgen`,
-never the reverse, so the published package carries no training code.
-
-## Using the CLI
+You need Python 3.10 or newer. The package is not on PyPI yet, so install it
+from GitHub:
 
 ```bash
-pip install docstring-generator-cli --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+pip install git+https://github.com/brownricee/docstring-generator-cli --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 ```
 
-The extra index serves prebuilt `llama-cpp-python` wheels. PyPI only has its
-source distribution, which needs CMake and a C++ compiler to install. Python
-3.10+ is required; `pipx install` with the same `--pip-args` works too. For a
-development checkout use `pip install -e .` with the same extra index.
+The extra index has prebuilt `llama-cpp-python` wheels. Without it, pip builds
+that package from source, which needs CMake and a C++ compiler.
 
-Limitations: Python only, Google-style docstrings only, functions up to 2000
-characters, and CPU inference (about a second or more per function). The first
-`fill` downloads a 1.65 GB model to the cache directory. Directories such as
-`.venv`, `node_modules`, `build` and `.git` are skipped when scanning a folder.
+## Usage
 
-`scan` reports the gaps and loads no model, so it returns instantly:
+The commands below use [examples/sample.py](https://github.com/brownricee/docstring-generator-cli/blob/main/examples/sample.py)
+from this repo. Replace it with any file or folder of your own.
+
+List the functions that have no docstring. This doesn't need the model:
 
 ```bash
 docgen scan examples/
@@ -80,88 +37,151 @@ examples/sample.py:35  Accumulator.add
 3 of 4 functions missing docstrings
 ```
 
-`fill` generates a docstring for each gap and prints a diff. Nothing is
-modified until you pass `--write`:
+Preview the generated docstrings as a diff:
 
 ```bash
-docgen fill examples/sample.py                 # dry run: prints a unified diff
-docgen fill examples/sample.py --write         # applies in place
-docgen fill ./somerepo --limit 5               # stop after 5 generations
-docgen fill ./somerepo --model path/to/docgen.gguf
+docgen fill examples/sample.py
 ```
 
-You can save the diff with `docgen fill examples > docs.diff` and apply it with
-`git apply -p0 docs.diff`. Windows PowerShell 5.1 re-encodes what `>` saves, so
-run the first command in `cmd` or Git Bash there.
+The first `fill` downloads the model (1.65 GB) to `~/.cache/docgen/`, or
+`%LOCALAPPDATA%\docgen` on Windows. After that, expect a second or more per
+function.
 
-The model is a single GGUF file: the LoRA adapter fused into the base model,
-then quantized. It's downloaded to `~/.cache/docgen/` on first use. A generated docstring is only
-inserted if its sections match the function's actual signature; anything else
-is reported as a skip and the file is left alone. A file that changes while
-`fill --write` is running is also skipped, so that edit is kept. So is a file
-that libcst cannot parse or reproduce byte for byte.
+Write the docstrings to the file:
 
-A file that cannot be read, parsed or written is reported as a skip, and the
-run goes on with the next file. So is a file with a very long expression, such
-as thousands of joined string literals. A function that is too long for the
-model is skipped in the same way.
+```bash
+docgen fill examples/sample.py --write
+```
 
-A file with a `coding:` line is read and written in that encoding, and a UTF-8
-byte order mark is kept. A docstring that the encoding cannot hold is reported
-as a skip.
+`--write` generates the docstrings again. To apply the exact preview you
+reviewed, save it and use git:
 
-**First-run cost:** inference runs through `llama-cpp-python` on a Q8_0 GGUF
-model, so the CLI does not depend on PyTorch or transformers at all.
+```bash
+docgen fill examples/ > docs.diff
+git apply -p0 docs.diff
+```
 
-| | Before (torch + transformers) | After (llama-cpp-python + GGUF) |
+In Windows PowerShell 5.1, run the first command in `cmd` or Git Bash instead,
+because PowerShell re-encodes what `>` saves.
+
+| Option | What it does |
+|---|---|
+| `--write` | Changes the files in place |
+| `--limit 5` | Stops after generating 5 docstrings |
+| `--model path/to/docgen.gguf` | Uses your own model file instead of the download |
+
+## Limits
+
+Read the generated text before you commit it. `docgen` checks that the `Args:`,
+`Returns:` and `Yields:` sections match the function. It cannot check that the
+description is right.
+
+When you scan a folder, `docgen` ignores directories such as `.venv`,
+`node_modules`, `build` and `.git`.
+
+`fill` prints a `skip` line with the reason, and goes on, when:
+
+- a function is 2000 characters or longer, has too many tokens for the model, or
+  has its body on the `def` line
+- the generated docstring has the wrong sections, or contains characters that
+  the file's encoding cannot hold
+- a file cannot be read, parsed, written, or reproduced byte for byte
+- a file has a very long expression, such as thousands of joined string literals
+- a file changes while `fill --write` is running, so your edit is kept
+
+`docgen` keeps a file's line endings, its `coding:` line encoding and its UTF-8
+byte order mark.
+
+## How it works
+
+The model is Qwen2.5-Coder, fine-tuned with LoRA on about 24.7k function and
+docstring pairs from CodeSearchNet. The LoRA layer is written from scratch in
+PyTorch, in `docgen/lora.py`. It adds small trainable matrices to the frozen
+attention layers, so training updates 0.282% of the parameters.
+
+For the CLI, the trained adapter is merged into the base model and quantized to
+a single GGUF file. `llama-cpp-python` runs that file, so using `docgen` doesn't
+require PyTorch. This is how the two compare on `examples/sample.py`:
+
+| | torch + transformers | llama-cpp-python + GGUF |
 |---|---|---|
-| Installed Python deps | 593 MB (CPU torch alone: 479 MB) | 11 MB `llama_cpp` (126 MB whole venv) |
-| Model download | ~3.1 GB base model + 8.4 MB adapter | 1.65 GB single file |
-| RAM while generating | ~6 GB (fp32 on CPU) | ~1.7 GB |
-| `docgen fill examples/sample.py` wall time | 47s | 9s |
+| Installed Python packages | 593 MB (479 MB is CPU torch) | 126 MB (whole venv) |
+| Model download | ~3.1 GB base model + 8.4 MB adapter | 1.65 GB |
+| RAM while generating | ~6 GB | ~1.7 GB |
+| Time for `docgen fill examples/sample.py` | 47s | 9s |
 
-On `examples/sample.py`, the Q8_0 model's diff is byte-identical to the torch
-model's (see Evaluation for the 100-sample comparison). The table is informal, single-machine CPU measurements, not a
-benchmark suite. On Linux, a default `pip install torch` pulls the CUDA
-build, which is several GB more than the CPU numbers above.
+These are informal CPU measurements from one machine. Both versions produced the
+same diff for this file. [Evaluation](#evaluation) compares them on 100
+functions.
 
-## Setup for training
+## Project structure
+
+```
+docstring-generator-cli/
+├── docgen/                # The installable package (this is what ships)
+│   ├── cli.py             # `docgen scan` / `docgen fill`
+│   ├── scanner.py         # Finds undocumented functions, prepares prompt input
+│   ├── generator.py       # Runs the model, cleans and validates its output
+│   ├── inserter.py        # libcst insertion, leaves the rest of the file unchanged
+│   ├── model.py           # Base model + LoRA + adapter loading (training/export only)
+│   ├── lora.py            # LoRALinear module (LoRA adapter for an nn.Linear layer)
+│   ├── prompt.py          # build_prompt, shared with training
+│   └── astutils.py        # AST helpers + Google-style section checks
+├── training/              # Not shipped; imports from docgen
+│   ├── data_pipeline.py   # Filters CodeSearchNet down to clean, Google-style (code, docstring) pairs
+│   ├── train.py           # Training loop
+│   ├── load_adapter.py    # Loads the base model + trained LoRA adapter for inference
+│   ├── export_gguf.py     # Fuses the adapter into the base model for GGUF conversion
+│   └── evaluate.py        # Base-vs-fine-tuned (or torch-vs-GGUF) comparison on held-out test.jsonl
+├── data/                  # Generated train/val/test JSONL (committed, so Colab clones get it)
+├── checkpoints/           # Trained LoRA weights (gitignored, see "Getting the trained weights")
+├── tests/                 # Run with `pytest`, no model required
+├── examples/sample.py     # A small partially-documented module to try the CLI on
+├── pyproject.toml         # Packaging; `pip install -e .` provides the `docgen` command
+├── requirements.txt       # Training deps
+├── requirements-data.txt  # Dataset-building deps (data_pipeline.py only)
+├── CONTRIBUTING.md
+├── LICENSE
+└── README.md
+```
+
+`training/` imports from `docgen/`, never the reverse. Both use the same
+`build_prompt`, because the prompt must be identical in training and in the CLI.
+
+## Training
+
+You only need this section to retrain or evaluate the model. Run everything from
+the repo root:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-Rebuilding the dataset additionally needs `datasets`, which is kept in a
-separate file so training runs don't install it for nothing:
+To rebuild the dataset, also install `datasets`:
 
 ```bash
 pip install -r requirements-data.txt
-```
-
-Everything runs as a module from the repo root, e.g.:
-
-```bash
 python -m training.data_pipeline
 ```
 
-## Building the dataset
+### Building the dataset
 
 `training/data_pipeline.py` downloads CodeSearchNet's Python split and
 filters it down to clean training pairs:
 
-- Parses each function with `ast`; drops anything that fails to parse.
-- Keeps only docstrings that follow a strict Google-style convention: an
-  `Args:` section iff the function takes parameters, a `Returns:` section iff
-  it returns a value, a `Yields:` section iff it's a generator.
-- Strips the docstring out of the source (via line slicing, not
-  `ast.unparse`, to preserve comments and formatting) so the model is never
-  trained on an input that already contains the answer.
+- Parses each function with `ast` and drops anything that fails to parse.
+- Keeps a docstring only if its Google-style sections match the function. It
+  must have `Args:` exactly when the function takes parameters, `Returns:`
+  exactly when it returns a value, and `Yields:` exactly when it is a generator.
+- Removes the docstring from the source, so the training input never contains
+  the answer. It slices lines instead of using `ast.unparse`, which would lose
+  comments and formatting.
 - Writes `data/train.jsonl`, `data/val.jsonl`, and `data/test.jsonl`, one
   `{"code": ..., "docstring": ...}` record per line.
 
-Current output sizes: ~24.7k train / ~1k val / ~1.7k test pairs.
+The current dataset has about 24.7k training, 1k validation and 1.7k test pairs.
 
-## Getting the trained weights
+### Getting the trained weights
 
 Training runs on Colab and takes several hours, so the LoRA adapter isn't
 committed to git. It's attached to a [GitHub Release](https://github.com/brownricee/docstring-generator-cli/releases) instead:
@@ -170,46 +190,45 @@ committed to git. It's attached to a [GitHub Release](https://github.com/brownri
 gh release download adapter-v1 --pattern lora_weights.pt --dir checkpoints
 ```
 
-(or download `lora_weights.pt` from the Releases page and place it at
-`checkpoints/lora_weights.pt` yourself)
+You can also download `lora_weights.pt` from the Releases page and put it in
+`checkpoints/` yourself.
 
-Then verify it loads:
+Then check that it loads:
 
 ```bash
 python -m training.load_adapter
 ```
 
-## Evaluation
+### Evaluation
 
 `training/evaluate.py` compares the base model against the fine-tuned model on
-a fixed random sample of `data/test.jsonl`, scoring each generated docstring
-with the same conditional-section style filter (`is_google_style`) used to
-build the training data in the first place:
+a fixed random sample of `data/test.jsonl`. A docstring passes if it meets the
+same section rules used to filter the training data (`is_google_style`). The
+pass-rate measures format, not whether the description is correct.
 
 ```bash
 python -m training.evaluate          # 30 samples by default
 python -m training.evaluate --n 100  # larger sample, slower on CPU
 ```
 
-It also prints the LoRA trainable-parameter fraction and a handful of
-side-by-side (code, reference docstring, base output, fine-tuned output)
-examples for a manual read.
+It also prints the share of parameters that LoRA trains, and a few examples with
+the code, the reference docstring and both models' outputs side by side.
 
 | Run | r | alpha | lr | epochs | trainable % | base pass-rate | fine-tuned pass-rate |
 |---|---|---|---|---|---|---|---|
 | baseline | 16 | 32 | 2e-4 | 3 | 0.282% | 23/100 (23.0%) | 99/100 (99.0%) |
 
-### Quantized model vs. the torch model
+#### Quantized model and torch model
 
-`--gguf` swaps the base-vs-fine-tuned comparison for torch-fine-tuned vs.
-GGUF exports on the same samples. It reports each export's pass-rate and how
+With `--gguf`, the script compares the fine-tuned torch model against GGUF
+exports on the same samples. It reports each export's pass-rate and how
 many of its outputs are identical, after cleanup, to the torch model's:
 
 ```bash
 python -m training.evaluate --n 100 --gguf checkpoints/docgen-f16.gguf --gguf checkpoints/docgen-q8_0.gguf
 ```
 
-Needs `llama-cpp-python`, which `requirements.txt` leaves out so Colab
+This needs `llama-cpp-python`, which `requirements.txt` leaves out so Colab
 training runs don't compile it. The torch reference pass is the slow part on
 CPU, and a GPU speeds it up. The GGUF passes run on CPU either way.
 
@@ -222,7 +241,7 @@ Quantizing to Q8_0 costs about one point of pass-rate. The two models do not
 always word a docstring identically (47/100 outputs matched exactly), which is
 expected for free text under greedy decoding.
 
-## Exporting the GGUF model
+### Exporting the GGUF model
 
 ```bash
 python -m training.export_gguf    # fuses the adapter -> checkpoints/merged/
@@ -240,4 +259,9 @@ The CLI downloads `docgen-q8_0.gguf` from the `gguf-v1` GitHub Release.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/brownricee/docstring-generator-cli/blob/main/LICENSE).
+
+## Contributing
+
+See [CONTRIBUTING.md](https://github.com/brownricee/docstring-generator-cli/blob/main/CONTRIBUTING.md)
+for how to set up the project and open a pull request.
