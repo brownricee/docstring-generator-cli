@@ -141,6 +141,9 @@ def fill(
 
             docstrings = {}
             for (_, _, record, where, _, fn), raw in group:
+                if raw is None:
+                    typer.echo(f"  skip {where}: function has too many tokens for the model")
+                    continue
                 text = gen.postprocess(raw)
                 if not gen.is_usable(text, fn):
                     typer.echo(f"  skip {where}: generated docstring failed validation")

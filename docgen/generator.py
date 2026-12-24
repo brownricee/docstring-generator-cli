@@ -138,7 +138,7 @@ class Generator:
     def __init__(self, llm):
         self.llm = llm
 
-    def generate_batch(self, codes: list[str]) -> list[str]:
+    def generate_batch(self, codes: list[str]) -> list[str | None]:
         """Generate raw docstring continuations for a batch of functions.
 
         llama-cpp-python's completion API runs one sequence at a time, so this
@@ -148,21 +148,26 @@ class Generator:
             codes: Each function's source, dedented to column 0.
 
         Returns:
-            list[str]: One decoded continuation per input, in the same order.
-            An entry is "" if that generation ran past its token budget
-            without stopping.
+            list[str | None]: One decoded continuation per input, in the same
+            order. An entry is "" if that generation ran past its token budget
+            without stopping, and None if the function has too many tokens for
+            the model.
         """
         results = []
         for code in codes:
             # temperature=0 is greedy, matching the do_sample=False the model
             # was evaluated with. repeat_penalty=1.0 is required: llama-cpp's
             # default of 1.1 is not greedy decoding and changes the output.
-            out = self.llm(
-                build_prompt(code),
-                max_tokens=MAX_NEW_TOKENS,
-                temperature=0.0,
-                repeat_penalty=1.0,
-            )
+            try:
+                out = self.llm(
+                    build_prompt(code),
+                    max_tokens=MAX_NEW_TOKENS,
+                    temperature=0.0,
+                    repeat_penalty=1.0,
+                )
+            except ValueError:  # the prompt does not fit in N_CTX
+                results.append(None)
+                continue
             choice = out["choices"][0]
             # "length" means it never emitted eos: a half-written docstring.
             # Refuse it rather than insert a truncated one.
