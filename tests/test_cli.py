@@ -496,6 +496,8 @@ UNSCANNABLE = [
     pytest.param(b"def f(:\n", "could not parse", id="syntax-error"),
     pytest.param(b"NAME = '\xff'\n" + NO_ARGS.encode(), "could not read", id="undecodable"),
     pytest.param(f"{NO_ARGS}Y = {'+'.join('1' * 3000)}\n".encode(), "code is nested too deeply", id="long-sum"),
+    # Overflows a default stack in Python's own parser.
+    pytest.param(f"{NO_ARGS}Y = {'+'.join('1' * 100_000)}\n".encode(), "code is nested too deeply", id="longer-sum"),
     # Python's parser raises MemoryError here, not RecursionError.
     pytest.param(f"{NO_ARGS}Y = {'-' * 20000}1\n".encode(), "code is nested too deeply", id="parser-stack"),
 ]
@@ -525,6 +527,9 @@ def test_file_that_cannot_be_scanned_does_not_stop_the_run(tmp_path, stub, comma
     # These are flat for ast and nested for libcst.
     pytest.param(f"Y = {' and '.join('1' * 400)}\n", id="and-chain"),
     pytest.param("Y = (" + "'a'\n" * 1000 + ")\n", id="joined-strings"),
+    # These overflow a default Windows stack in libcst's native code.
+    pytest.param(f"Y = {' and '.join('1' * 20_000)}\n", id="longer-and-chain"),
+    pytest.param("Y = (" + "'a'\n" * 2500 + ")\n", id="more-joined-strings"),
 ])
 def test_file_too_deep_to_rewrite_does_not_stop_the_run(tmp_path, stub, extra):
     first, bad, last = (tmp_path / name for name in ("a.py", "b.py", "c.py"))
