@@ -31,7 +31,7 @@ No model is needed. The first output line names the `docgen` it checked. To chec
 | 2 | Only findings listed in `KNOWN` in `check.py`. There are none now. |
 | 1 | A `NEW BREAK`, or with `--mutants` a broken variant that was not caught. |
 
-Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 17 ways in memory and requires the check to notice each one.
+Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 21 ways in memory and requires the check to notice each one.
 
 ## Rules
 
@@ -40,6 +40,7 @@ Run `--mutants` after you edit `check.py` or the covered code. It breaks the cod
 - `says-what-was-generated`: the docstring Python reads back is the text that passed `is_usable`. Line-ending style and whitespace on blank lines are ignored.
 - `right-function`: the docstring was generated from the function it sits in.
 - `layout`: inserted lines use the file's newline and the block's indent.
+- `placement`: the line right above a docstring is the end of the `def` line or the function's type comment. Other comments, blank lines and `# type: ignore` stay below the docstring, unless they were above the type comment.
 - `not-dropped`: no function under `MAX_CODE_CHARS` with a body on its own lines is skipped, unless the file's encoding cannot hold its docstring.
 - `no-crash`: `fill` finishes.
 
