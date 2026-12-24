@@ -3,7 +3,9 @@ import io
 import os
 import shutil
 import textwrap
+import threading
 import tokenize
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from docgen.astutils import BOM, FuncDef, scan_source, split_lines
@@ -12,6 +14,9 @@ from docgen.astutils import BOM, FuncDef, scan_source, split_lines
 # never saw a function longer than this, so prompting with one is out of
 # distribution (and slow).
 MAX_CODE_CHARS = 2000
+
+# Windows refuses 256 MB.
+PARSER_STACK_BYTES = 255 * 1024 * 1024
 
 
 class Unsupported(Exception):
@@ -144,6 +149,20 @@ def _overwrite(target: Path, data: bytes) -> None:
         raise
 
 
+def with_parser_stack(func, *args):
+    """Return func(*args), run in a thread whose stack is PARSER_STACK_BYTES.
+
+    On a default stack, a long expression overflows Python's parser or libcst in
+    native code, which kills the process instead of raising an exception.
+    """
+    previous = threading.stack_size(PARSER_STACK_BYTES)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(func, *args).result()
+    finally:
+        threading.stack_size(previous)
+
+
 def scan_file(path: Path) -> tuple[str, list[dict], int]:
     """Read and scan one file.
 
@@ -165,7 +184,7 @@ def scan_file(path: Path) -> tuple[str, list[dict], int]:
         raise Unsupported(f"could not read the file ({exc})") from None
 
     try:
-        records = scan_source(source, str(path))
+        records = with_parser_stack(scan_source, source, str(path))
     except (SyntaxError, ValueError) as exc:  # Python 3.10 raises ValueError for a NUL
         raise Unsupported(f"could not parse the file ({exc})") from None
     except (RecursionError, MemoryError):  # MemoryError: Python's parser stack is full

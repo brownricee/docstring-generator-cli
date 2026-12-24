@@ -102,8 +102,9 @@ is reported as a skip and the file is left alone. A file that changes while
 that libcst cannot parse or reproduce byte for byte.
 
 A file that cannot be read, parsed or written is reported as a skip, and the
-run goes on with the next file. A function that is too long for the model is
-skipped in the same way.
+run goes on with the next file. So is a file with a very long expression, such
+as thousands of joined string literals. A function that is too long for the
+model is skipped in the same way.
 
 A file with a `coding:` line is read and written in that encoding, and a UTF-8
 byte order mark is kept. A docstring that the encoding cannot hold is reported
