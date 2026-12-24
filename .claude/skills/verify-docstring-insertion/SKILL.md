@@ -61,7 +61,7 @@ It is a real bug if the user's file on disk would show the problem. It is a mode
 
 ## Coverage and sync
 
-Synced at commit `657708c`.
+Synced at commit `dca52c8`.
 
 | Check | Covers |
 | --- | --- |
@@ -71,7 +71,7 @@ Synced at commit `657708c`.
 What changed since the sync:
 
 ```bash
-git diff 657708c -- docgen/inserter.py docgen/scanner.py docgen/cli.py docgen/generator.py docgen/astutils.py
+git diff dca52c8 -- docgen/inserter.py docgen/scanner.py docgen/cli.py docgen/generator.py docgen/astutils.py
 ```
 
 Move the sync commit forward only after you read that diff, confirm the rules, shapes and `KNOWN` still describe the code, and both commands give the expected exit.
