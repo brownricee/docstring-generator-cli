@@ -272,6 +272,7 @@ MUTANTS = {
     "raw prefix removed": (inserter, [('prefix = "r" if "\\\\" in text else ""', 'prefix = ""')]),
     "quote style never switched": (inserter, [("""quote = "'''" if text.endswith('"') else '\"\"\"'""", """quote = '\"\"\"'""")]),
     "file newline ignored": (inserter, [("split_lines(source), module.default_newline", 'split_lines(source), "\\n"')]),
+    "function newline ignored": (inserter, [("original_node.body.header.newline.value or self.newline", "self.newline")]),
     "continuation lines not indented": (inserter, [("indent + line if", "line if")]),
     "nested insertions discarded": (inserter, [("body=[node, *updated_node.body.body]", "body=[node, *original_node.body.body]")]),
     "docstring appended, not prepended": (inserter, [("[node, *updated_node.body.body]", "[*updated_node.body.body, node]")]),

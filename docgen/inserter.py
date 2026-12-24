@@ -85,9 +85,14 @@ class _Inserter(cst.CSTTransformer):
             logger.warning("line %d: could not determine indent, skipping", line)
             return updated_node
 
+        # A file can mix newlines, so use the one that ends the function's
+        # header. libcst stores None there if it is the file's default.
+        newline = original_node.body.header.newline.value or self.newline
+
         try:
             node = cst.SimpleStatementLine(
-                [cst.Expr(cst.SimpleString(_literal(text, indent, self.newline)))]
+                [cst.Expr(cst.SimpleString(_literal(text, indent, newline)))],
+                trailing_whitespace=cst.TrailingWhitespace(newline=cst.Newline(newline)),
             )
         except cst.CSTValidationError:
             logger.warning("line %d: could not build a string literal, skipping", line)

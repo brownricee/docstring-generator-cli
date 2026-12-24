@@ -31,7 +31,7 @@ No model is needed. The first output line names the `docgen` it checked. To chec
 | 2 | Only findings listed in `KNOWN` in `check.py`. There are none now. |
 | 1 | A `NEW BREAK`, or with `--mutants` a broken variant that was not caught. |
 
-Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 16 ways in memory and requires the check to notice each one.
+Run `--mutants` after you edit `check.py` or the covered code. It breaks the code 17 ways in memory and requires the check to notice each one.
 
 ## Rules
 
@@ -39,16 +39,16 @@ Run `--mutants` after you edit `check.py` or the covered code. It breaks the cod
 - `only-docstrings-added`: deleting the inserted lines gives back the original file, byte for byte.
 - `says-what-was-generated`: the docstring Python reads back is the text that passed `is_usable`. Line-ending style and whitespace on blank lines are ignored.
 - `right-function`: the docstring was generated from the function it sits in.
-- `layout`: inserted lines use the file's newline and the block's indent.
+- `layout`: inserted lines use the newline of the function they are in and the block's indent.
 - `not-dropped`: no function under `MAX_CODE_CHARS` with a body on its own lines is skipped, unless the file's encoding cannot hold its docstring.
 - `no-crash`: `fill` finishes.
 
 ## Bounds
 
 - **Generated text:** every string of up to 6 characters over `"`, `'`, `\`, newline, space, tab, `a` and carriage return, plus every non-surrogate character U+0000 to U+FFFF once as `a?b`. Each goes through `postprocess`, `is_usable` and `insert_docstrings`, in LF and CRLF files.
-- **Function shapes:** every combination of newline, indent, enclosing block, decorator, `def`/`async def`, signature layout and first body statement, with the prefixes in `PLACEMENTS`. Each file goes through the real `fill` on disk. A stub replaces the model and names the function it was shown.
+- **Function shapes:** every combination of newline (LF, CRLF, or functions that alternate between them), indent, enclosing block, decorator, `def`/`async def`, signature layout and first body statement, with the prefixes in `PLACEMENTS`. Each file goes through the real `fill` on disk. A stub replaces the model and names the function it was shown.
 
-**Not covered:** the model and the quality of its text, section matching against signatures, functions with parameters, `--limit`, mixed line endings in one file, files that change while `fill` runs (`tests/test_cli.py` tests the skip), and interrupted writes.
+**Not covered:** the model and the quality of its text, section matching against signatures, functions with parameters, `--limit`, mixed line endings inside one function, files that change while `fill` runs (`tests/test_cli.py` tests the skip), and interrupted writes.
 
 ## Reading a NEW BREAK
 
