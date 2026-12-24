@@ -39,7 +39,11 @@ def main(
         help="Show the version and exit.",
     ),
 ):
-    pass
+    # A pipe or file on Windows often uses cp1252, which cannot hold every name.
+    # Python's default there is "surrogateescape", or "strict" if PYTHONIOENCODING
+    # is set. Any other value is the user's choice.
+    if sys.stdout is not None and sys.stdout.errors in ("strict", "surrogateescape"):
+        sys.stdout.reconfigure(errors="backslashreplace")
 
 
 PathArg = typer.Argument(..., exists=True, help="File or directory to process.")
@@ -48,15 +52,6 @@ PathArg = typer.Argument(..., exists=True, help="File or directory to process.")
 # (see fill()), so this is a trigger, not a hard cap: one file with more gaps
 # than this produces a single larger batch for that file alone.
 MAX_BATCH_SIZE = 16
-
-
-def _echo(message: str) -> None:
-    """Escape unprintable characters when stdout uses a limited encoding."""
-    try:
-        typer.echo(message)
-    except UnicodeEncodeError:
-        encoding = sys.stdout.encoding or "ascii"
-        typer.echo(message.encode(encoding, errors="backslashreplace").decode(encoding))
 
 
 def _unchanged(file: pathlib.Path, source: str) -> bool:
@@ -80,7 +75,7 @@ def scan(path: pathlib.Path = PathArg):
         total += count
         for record in missing:
             gaps += 1
-            _echo(f"{file}:{record['lineno']}  {record['qualname']}")
+            typer.echo(f"{file}:{record['lineno']}  {record['qualname']}")
 
     typer.echo(f"\n{gaps} of {total} functions missing docstrings")
 
@@ -145,10 +140,10 @@ def fill(
             for (_, _, record, where, _, fn), raw in group:
                 text = gen.postprocess(raw)
                 if not gen.is_usable(text, fn):
-                    _echo(f"  skip {where}: generated docstring failed validation")
+                    typer.echo(f"  skip {where}: generated docstring failed validation")
                     continue
                 if not can_encode(text, encoding):
-                    _echo(f"  skip {where}: generated docstring cannot be written in {encoding}")
+                    typer.echo(f"  skip {where}: generated docstring cannot be written in {encoding}")
                     continue
                 docstrings[record["lineno"]] = text
 
@@ -158,7 +153,7 @@ def fill(
             try:
                 new_source, inserted = insert_docstrings(source, docstrings)
             except Unsupported as exc:
-                _echo(f"  skip {file}: {exc}")
+                typer.echo(f"  skip {file}: {exc}")
                 continue
             if not inserted:
                 continue
@@ -168,18 +163,18 @@ def fill(
             try:
                 ast.parse(new_source)
             except SyntaxError as exc:
-                _echo(f"  skip {file}: insertion produced invalid Python ({exc})")
+                typer.echo(f"  skip {file}: insertion produced invalid Python ({exc})")
                 continue
 
             if write:
                 # Generation can take minutes. Writing over a file edited in the
                 # meantime would silently undo that edit.
                 if not _unchanged(file, source):
-                    _echo(f"  skip {file}: file changed while fill was running")
+                    typer.echo(f"  skip {file}: file changed while fill was running")
                     continue
                 write_source(file, new_source)
                 written += len(inserted)
-                _echo(f"  wrote {len(inserted)} docstring(s) to {file}")
+                typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")
             else:
                 diff = difflib.unified_diff(
                     source.splitlines(keepends=True),
@@ -187,7 +182,7 @@ def fill(
                     fromfile=str(file),
                     tofile=str(file),
                 )
-                _echo("".join(diff))
+                typer.echo("".join(diff))
 
         pending.clear()
 
@@ -200,7 +195,7 @@ def fill(
             try:
                 code, fn = prepare(source, record)
             except Unsupported as exc:
-                _echo(f"  skip {where}: {exc}")
+                typer.echo(f"  skip {where}: {exc}")
                 continue
             prepared.append((file, source, record, where, code, fn))
 
