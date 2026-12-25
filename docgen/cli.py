@@ -2,7 +2,6 @@ import ast
 import difflib
 import importlib.metadata
 import io
-import itertools
 import os
 import pathlib
 import sys
@@ -50,11 +49,6 @@ def main(
 
 
 PathArg = typer.Argument(..., exists=True, help="File or directory to process.")
-
-# A whole file's prepared items are always added to a pending batch together
-# (see fill()), so this is a trigger, not a hard cap: one file with more gaps
-# than this produces a single larger batch for that file alone.
-MAX_BATCH_SIZE = 16
 
 
 def _unchanged(file: pathlib.Path, source: str) -> bool:
@@ -143,78 +137,8 @@ def fill(
 
     written = 0
     generated = 0
-    # (file, source, record, where, code, fn) -- a whole file's prepared items
-    # are always added together and flushed together (see flush() below), so
-    # that a file's docstrings are always inserted in one call against its one
-    # captured `source`. Splitting a file across two flushes would insert
-    # against the same pristine `source` twice, and the second write would
-    # silently erase the first.
-    pending = []
-
-    def flush():
-        nonlocal written
-        if not pending:
-            return
-        raw_outputs = engine.generate_batch([item[4] for item in pending])
-
-        for file, group in itertools.groupby(
-            zip(pending, raw_outputs), key=lambda pair: pair[0][0]
-        ):
-            group = list(group)
-            source = group[0][0][1]
-            encoding = source_encoding(source)
-
-            docstrings = {}
-            for (_, _, record, where, _, fn), raw in group:
-                if raw is None:
-                    typer.echo(f"  skip {where}: function has too many tokens for the model")
-                    continue
-                text = gen.postprocess(raw)
-                if not gen.is_usable(text, fn):
-                    typer.echo(f"  skip {where}: generated docstring failed validation")
-                    continue
-                if not can_encode(text, encoding):
-                    typer.echo(f"  skip {where}: generated docstring cannot be written in {encoding}")
-                    continue
-                docstrings[record["lineno"]] = text
-
-            if not docstrings:
-                continue
-
-            try:
-                new_source, inserted = insert_docstrings(source, docstrings)
-            except Unsupported as exc:
-                typer.echo(f"  skip {file}: {exc}")
-                continue
-            if not inserted:
-                continue
-
-            # The one check that catches any quoting bug the inserter did not
-            # anticipate. Never hand back a file that stopped being valid Python.
-            try:
-                ast.parse(new_source.removeprefix(BOM))
-            except SyntaxError as exc:
-                typer.echo(f"  skip {file}: insertion produced invalid Python ({exc})")
-                continue
-
-            if write:
-                # Generation can take minutes. Writing over a file edited in the
-                # meantime would silently undo that edit.
-                if not _unchanged(file, source):
-                    typer.echo(f"  skip {file}: file changed while fill was running")
-                    continue
-                try:
-                    write_source(file, new_source)
-                except OSError as exc:
-                    typer.echo(f"  skip {file}: could not write the file ({exc.strerror})")
-                    continue
-                written += len(inserted)
-                typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")
-            else:
-                _echo_diff(file, source, new_source, encoding)
-
-        pending.clear()
-
+    # One file at a time: the model runs one function at a time anyway, so this
+    # shows each file's result as soon as it is ready.
     for file, source, missing in targets:
         prepared = []
         for record in missing:
@@ -226,18 +150,63 @@ def fill(
             except Unsupported as exc:
                 typer.echo(f"  skip {where}: {exc}")
                 continue
-            prepared.append((file, source, record, where, code, fn))
+            prepared.append((record, where, code, fn))
 
         if not prepared:
             continue
 
         generated += len(prepared)
-        pending.extend(prepared)
+        raw_outputs = engine.generate_batch([code for _, _, code, _ in prepared])
+        encoding = source_encoding(source)
 
-        if len(pending) >= MAX_BATCH_SIZE:
-            flush()
+        docstrings = {}
+        for (record, where, _, fn), raw in zip(prepared, raw_outputs):
+            if raw is None:
+                typer.echo(f"  skip {where}: function has too many tokens for the model")
+                continue
+            text = gen.postprocess(raw)
+            if not gen.is_usable(text, fn):
+                typer.echo(f"  skip {where}: generated docstring failed validation")
+                continue
+            if not can_encode(text, encoding):
+                typer.echo(f"  skip {where}: generated docstring cannot be written in {encoding}")
+                continue
+            docstrings[record["lineno"]] = text
 
-    flush()
+        if not docstrings:
+            continue
+
+        try:
+            new_source, inserted = insert_docstrings(source, docstrings)
+        except Unsupported as exc:
+            typer.echo(f"  skip {file}: {exc}")
+            continue
+        if not inserted:
+            continue
+
+        # The one check that catches any quoting bug the inserter did not
+        # anticipate. Never hand back a file that stopped being valid Python.
+        try:
+            ast.parse(new_source.removeprefix(BOM))
+        except SyntaxError as exc:
+            typer.echo(f"  skip {file}: insertion produced invalid Python ({exc})")
+            continue
+
+        if write:
+            # Generation can take minutes. Writing over a file edited in the
+            # meantime would silently undo that edit.
+            if not _unchanged(file, source):
+                typer.echo(f"  skip {file}: file changed while fill was running")
+                continue
+            try:
+                write_source(file, new_source)
+            except OSError as exc:
+                typer.echo(f"  skip {file}: could not write the file ({exc.strerror})")
+                continue
+            written += len(inserted)
+            typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")
+        else:
+            _echo_diff(file, source, new_source, encoding)
 
     if write:
         typer.echo(f"\nwrote {written} docstring(s)")
