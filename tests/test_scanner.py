@@ -208,3 +208,10 @@ def test_failed_write_into_an_open_file_restores_it(tmp_path):
         other.seek(8)
         msvcrt.locking(other.fileno(), msvcrt.LK_UNLCK, 1)
     assert path.read_bytes() == b"x = 1\n"
+
+
+def test_prepare_rejects_a_one_line_body_after_a_multiline_signature():
+    """Otherwise the model runs, and the inserter then refuses its answer."""
+    source = "def f(\n    x,\n) -> int: ...\n"
+    with pytest.raises(Unsupported, match="one-line body"):
+        prepare(source, {"lineno": 1, "end_lineno": 3})
