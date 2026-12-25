@@ -26,4 +26,4 @@ Preconditions: fresh fixtures for RUN and a cached model.
 
 - `Accumulator.__init__` in the sample is reported as `generated docstring failed validation`. That is the validator working, not a failure.
 - `--limit` counts generations, including ones that then fail validation. Fewer docstrings than the limit is normal.
-- The skips in [Write docstrings](./fill-write.md) apply to a preview too.
+- A preview prints the same skips as [Write docstrings](./fill-write.md), except `file changed while fill was running` and `could not write the file`.
