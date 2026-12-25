@@ -24,7 +24,7 @@ The maintained list of what a docgen user can do and how to prove each one. Read
 ## Conventions
 
 - `drive` below stands for `.venv/Scripts/python .claude/skills/verify-docgen/drive.py`, run from the repo root.
-- Paths in output use the platform's separator.
+- Paths in output use the platform's separator, except in diff headers, which use `/` everywhere.
 - Name the feature ID in what you report. If a path cannot be reached, give the command and the missing precondition. Do not count it as proven through another path.
 
 ## Features
@@ -33,3 +33,4 @@ The maintained list of what a docgen user can do and how to prove each one. Read
 - [Preview docstrings](./fill-preview.md): `fill` without `--write`, including `--limit`.
 - [Write docstrings](./fill-write.md): `fill --write`, skips, line endings, encodings and linked files.
 - [Choose or download the model](./model.md): first-run download and `--model`.
+- Version: `drive exec RUN version -- --version` Exit 0, prints the `version` in `pyproject.toml`, no changed files. It has no feature file.
