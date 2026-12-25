@@ -18,7 +18,7 @@ python -m venv .venv
 
 Python 3.10 or later. `.venv/` is gitignored. `pyproject.toml` limits llama-cpp-python to versions whose Windows wheel runs on a CPU without AVX-512. Others die there with `0xc000001d` (illegal instruction).
 
-The first `fill` downloads a 1.65 GB model to the user's cache (`%LOCALAPPDATA%\docgen`, `$XDG_CACHE_HOME/docgen` or `~/.cache/docgen`). Later runs reuse it. Ready means `doctor` passes.
+The first `fill` downloads a 420 MB model to the user's cache (`%LOCALAPPDATA%\docgen`, `$XDG_CACHE_HOME/docgen` or `~/.cache/docgen`). Later runs reuse it. Ready means `doctor` passes.
 
 ## Doctor
 
@@ -41,7 +41,7 @@ Pick a RUN name not used before, then:
 
 Everything after `--` goes to `docgen` unchanged, with the fixtures as working directory. `exec` returns docgen's exit code. The feature recipes are in [features/](features/README.md).
 
-RUN names keep runs apart, so two can go side by side. Each `fill` needs about 1.7 GB of RAM. Do not start two while the model is still downloading: both write the same `.part` file.
+RUN names keep runs apart, so two can go side by side. Each `fill` needs about 0.6 GB of RAM. Do not start two while the model is still downloading: both write the same `.part` file.
 
 ## Evidence
 

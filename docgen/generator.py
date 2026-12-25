@@ -32,10 +32,10 @@ N_CTX = 2048
 
 MODEL_URL = (
     "https://github.com/brownricee/docstring-generator-cli/releases/download/"
-    "gguf-v1/docgen-q8_0.gguf"
+    "gguf-v2/docgen-0.5b-q5_k_m.gguf"
 )
 # Pinned so a truncated or tampered download is never cached and trusted.
-MODEL_SHA256 = "5581fdfc6ce94a74397b5cb8123cc79d6798139d2d1c33147c5b504e1a7278c7"
+MODEL_SHA256 = "6cad2a3f4fed623729ff34868011fe74a5305be6980b68bb9011732b724b0201"
 
 
 def _cache_dir() -> pathlib.Path:
@@ -258,7 +258,7 @@ def resolve_model(override: pathlib.Path | None = None) -> pathlib.Path:
         return dest
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"downloading model (1.6 GB, first run only) -> {dest}")
+    print(f"downloading model (420 MB, first run only) -> {dest}")
 
     # Download to .part and rename. os.replace is atomic, so a Ctrl-C partway
     # through leaves no half-written file that later runs would trust as cached.

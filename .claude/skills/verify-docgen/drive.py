@@ -80,7 +80,7 @@ def doctor():
              "from docgen import generator as g; print(g.CACHE_DIR / g.MODEL_URL.rsplit('/', 1)[1])"],
             capture_output=True, text=True).stdout.strip()
         cached = pathlib.Path(model).is_file()
-        print(f"{'ok  ' if cached else 'note'}  model {'cached' if cached else 'NOT cached, fill will download 1.65 GB'}: {model}")
+        print(f"{'ok  ' if cached else 'note'}  model {'cached' if cached else 'NOT cached, fill will download 420 MB'}: {model}")
     return 0 if ok else 1
 
 

@@ -21,7 +21,7 @@ Preconditions: fresh fixtures for RUN. `CACHED` is the model path that `drive do
 - **Cached.** `drive exec RUN cached -- fill pkg` Prints `loading model...` and no `downloading model` line.
 - **Own file.** `drive exec RUN own -- fill pkg --model CACHED` Exit 0 with a diff.
 - **Bad path.** Use a target with a gap, because `fill` loads no model when there is nothing to do. `drive exec RUN bad-model -- fill pkg --model nope.gguf` Exit 1, stderr ends with `Model path does not exist: nope.gguf`, no changed files.
-- **Download.** Only when the download code changed, because it moves 1.65 GB. Set `XDG_CACHE_HOME` to an empty folder for the command, then run `drive exec RUN download -- fill pkg`. Progress reaches 100% of the size, a diff follows, and the folder holds `docgen/docgen-q8_0.gguf` with no `.part` file. Delete that folder afterward.
+- **Download.** Only when the download code changed, because it moves 420 MB. Set `XDG_CACHE_HOME` to an empty folder for the command, then run `drive exec RUN download -- fill pkg`. Progress reaches 100% of the size, a diff follows, and the folder holds `docgen/docgen-0.5b-q5_k_m.gguf` with no `.part` file. Delete that folder afterward.
 
 ## Gotchas
 
