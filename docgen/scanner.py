@@ -230,9 +230,11 @@ def prepare(source: str, record: dict) -> tuple[str, FuncDef]:
     if not isinstance(fn, FuncDef):
         raise Unsupported("not a function definition")
 
-    # `def f(): return 1` -- the body shares the def's line, so there is no
-    # line of its own to insert a docstring into without reformatting the code.
-    if fn.body[0].lineno == fn.lineno:
+    # `def f(): return 1` -- the body shares the signature's last line, so there
+    # is no line to insert a docstring into without reformatting the code.
+    # col_offset counts utf-8 bytes.
+    first = fn.body[0]
+    if split_lines(code)[first.lineno - 1].encode()[:first.col_offset].strip():
         raise Unsupported("one-line body")
 
     return code, fn

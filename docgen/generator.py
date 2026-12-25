@@ -1,3 +1,4 @@
+import ast
 import hashlib
 import importlib.metadata
 import inspect
@@ -9,7 +10,15 @@ import sys
 import urllib.error
 import urllib.request
 
-from docgen.astutils import FuncDef, has_section, raises_exception, sections_match
+from docgen.astutils import (
+    FuncDef,
+    has_params,
+    has_section,
+    is_generator,
+    raises_exception,
+    returns_value,
+    sections_match,
+)
 from docgen.prompt import build_prompt
 
 logger = logging.getLogger(__name__)
@@ -23,10 +32,10 @@ N_CTX = 2048
 
 MODEL_URL = (
     "https://github.com/brownricee/docstring-generator-cli/releases/download/"
-    "gguf-v1/docgen-q8_0.gguf"
+    "gguf-v2/docgen-0.5b-q5_k_m.gguf"
 )
 # Pinned so a truncated or tampered download is never cached and trusted.
-MODEL_SHA256 = "5581fdfc6ce94a74397b5cb8123cc79d6798139d2d1c33147c5b504e1a7278c7"
+MODEL_SHA256 = "6cad2a3f4fed623729ff34868011fe74a5305be6980b68bb9011732b724b0201"
 
 
 def _cache_dir() -> pathlib.Path:
@@ -133,6 +142,35 @@ def is_usable(text: str, fn: FuncDef) -> bool:
     return sections_match(text, fn)
 
 
+def _stop_strings(fn: FuncDef) -> list[str]:
+    """Headings that is_usable would reject on fn, as llama-cpp stop strings.
+
+    Stopping there keeps the good text before an invented section, and saves
+    the tokens after it. The corpus had no function without arguments and
+    return value, so the model invents a section on most of those.
+    """
+    allowed = {
+        "Args": has_params(fn),
+        "Returns": returns_value(fn),
+        "Yields": is_generator(fn),
+        "Raises": raises_exception(fn),
+    }
+    return [f"\n{name}:\n" for name, ok in allowed.items() if not ok]
+
+
+def _is_looping(tokens) -> bool:
+    """True if tokens end in the same 8 or more tokens three times in a row.
+
+    Greedy decoding rarely leaves such a loop, so it runs to MAX_NEW_TOKENS and
+    is refused anyway. No docstring in data/test.jsonl repeats like this.
+    """
+    tail = [int(token) for token in tokens[-MAX_NEW_TOKENS:]]
+    return any(
+        tail[-period:] == tail[-2 * period:-period] == tail[-3 * period:-2 * period]
+        for period in range(8, len(tail) // 3 + 1)
+    )
+
+
 class Generator:
     """Wraps a loaded llama_cpp.Llama to produce docstrings for a batch."""
 
@@ -143,19 +181,26 @@ class Generator:
         """Generate raw docstring continuations for a batch of functions.
 
         llama-cpp-python's completion API runs one sequence at a time, so this
-        loops; the batch interface stays so cli.py's flush logic is unchanged.
+        loops.
 
         Args:
             codes: Each function's source, dedented to column 0.
 
         Returns:
             list[str | None]: One decoded continuation per input, in the same
-            order. An entry is "" if that generation ran past its token budget
-            without stopping, and None if the function has too many tokens for
-            the model.
+            order. An entry is "" if that generation repeated itself or ran past
+            its token budget without stopping, and None if the function has too
+            many tokens for the model.
         """
         results = []
         for code in codes:
+            looped = False
+
+            def stop_on_loop(tokens, logits):
+                nonlocal looped
+                looped = _is_looping(tokens)
+                return looped
+
             # temperature=0 is greedy, matching the do_sample=False the model
             # was evaluated with. repeat_penalty=1.0 is required: llama-cpp's
             # default of 1.1 is not greedy decoding and changes the output.
@@ -165,9 +210,16 @@ class Generator:
                     max_tokens=MAX_NEW_TOKENS,
                     temperature=0.0,
                     repeat_penalty=1.0,
+                    stop=_stop_strings(ast.parse(code).body[0]),
+                    stopping_criteria=stop_on_loop,
                 )
             except ValueError:  # the prompt does not fit in N_CTX
                 results.append(None)
+                continue
+            # llama-cpp reports this as a normal "stop".
+            if looped:
+                logger.warning("generation repeated itself")
+                results.append("")
                 continue
             choice = out["choices"][0]
             # "length" means it never emitted eos: a half-written docstring.
@@ -206,7 +258,7 @@ def resolve_model(override: pathlib.Path | None = None) -> pathlib.Path:
         return dest
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"downloading model (1.6 GB, first run only) -> {dest}")
+    print(f"downloading model (420 MB, first run only) -> {dest}")
 
     # Download to .part and rename. os.replace is atomic, so a Ctrl-C partway
     # through leaves no half-written file that later runs would trust as cached.

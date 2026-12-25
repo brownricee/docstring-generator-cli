@@ -25,7 +25,7 @@ Run the tests:
 pytest --ignore tests/test_lora.py --ignore tests/test_model.py
 ```
 
-The tests use a fake model, so they don't download the 1.65 GB one. The two
+The tests use a fake model, so they don't download the 420 MB one. The two
 ignored files need PyTorch. If you change `docgen/lora.py` or `docgen/model.py`,
 run `pip install torch transformers` and then plain `pytest`. CI runs every test
 on your pull request.
