@@ -19,7 +19,7 @@ MODEL_ID = "Qwen/Qwen2.5-Coder-1.5B"
 TARGET_MODULES = ("q_proj", "k_proj", "v_proj", "o_proj")
 
 
-def apply_lora(model, r: int = 16, alpha: int = 32) -> int:
+def apply_lora(model, r: int = 16, alpha: int = 32, targets=TARGET_MODULES) -> int:
     """Replace every targeted nn.Linear with a LoRALinear wrapping it.
 
     Returns how many were replaced. Check it is not zero: wrapping nothing
@@ -28,7 +28,7 @@ def apply_lora(model, r: int = 16, alpha: int = 32) -> int:
     to_replace = []
     for parent in model.modules():
         for child_name, child in parent.named_children():
-            if child_name in TARGET_MODULES:
+            if child_name in targets:
                 to_replace.append((parent, child_name, child))
 
     for parent, child_name, child in to_replace:
