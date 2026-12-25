@@ -140,10 +140,35 @@ def test_generate_batch_decodes_greedily():
     assert llm.kwargs[0]["repeat_penalty"] == 1.0
 
 
+@pytest.mark.parametrize("code, stop", [
+    ("def a():\n    pass", ["Args", "Returns", "Yields", "Raises"]),
+    ("def a(x):\n    return x", ["Yields", "Raises"]),
+    ("def a(x):\n    yield x", ["Returns", "Raises"]),
+    ("def a(x):\n    raise ValueError(x)", ["Returns", "Yields"]),
+])
+def test_generation_stops_at_a_section_the_function_cannot_have(code, stop):
+    llm = FakeLlama()
+    Generator(llm).generate_batch([code])
+    assert llm.kwargs[0]["stop"] == [f"\n{name}:\n" for name in stop]
+
+
 def test_generation_that_hits_the_token_cap_is_refused():
     results = Generator(FakeLlama(finish_reason="length")).generate_batch(["def a():\n    pass"])
     assert results == [""]
 
+def test_generation_that_repeats_itself_is_stopped_and_refused():
+    phrase = list(range(10))
+    made = []
+
+    def llm(prompt, stopping_criteria, **kwargs):
+        for token in [90, 91, *phrase * 20]:
+            made.append(token)
+            if stopping_criteria(made, None):
+                break
+        return {"choices": [{"text": "Looks fine.", "finish_reason": "stop"}]}
+
+    assert Generator(llm).generate_batch(["def a():\n    pass"]) == [""]
+    assert made == [90, 91, *phrase * 3]
 
 
 class FakeResponse:

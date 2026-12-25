@@ -22,8 +22,8 @@
 
 Preconditions: fresh fixtures for RUN and a cached model.
 
-- **File.** `drive exec RUN write -- fill sample.py --write` Exit 0, last line `wrote 2 docstring(s)`, and only `sample.py` changed.
-- **Second view.** `drive exec RUN rescan -- scan sample.py` Lists only `Accumulator.__init__`: `1 of 4 functions missing docstrings`.
+- **File.** `drive exec RUN write -- fill sample.py --write` Exit 0, last line `wrote 3 docstring(s)`, and only `sample.py` changed. It is `wrote 2` if `Accumulator.__init__` failed validation, which depends on the model.
+- **Second view.** `drive exec RUN rescan -- scan sample.py` `0 of 4 functions missing docstrings`, or only `Accumulator.__init__` if the write skipped it.
 - **Folder.** `drive exec RUN write-dir -- fill pkg --write` Only `pkg/mod.py` changed. `pkg/.venv/vendored.py` did not.
 - **Skip.** `drive exec RUN skip -- fill oneline.py --write` Exit 0, `skip oneline.py:1 one: one-line body`, no changed files.
 - **Refused file.** `drive exec RUN refused -- fill formfeed.py --write` Exit 0, `skip formfeed.py: libcst could not reproduce the file exactly`, no changed files.
