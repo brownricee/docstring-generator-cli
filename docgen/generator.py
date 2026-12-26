@@ -6,6 +6,7 @@ import logging
 import os
 import pathlib
 import re
+import ssl
 import sys
 import urllib.error
 import urllib.request
@@ -233,7 +234,13 @@ class Generator:
 def _download(url: str, tmp: pathlib.Path) -> str:
     """Stream url to tmp, printing progress. Returns the SHA-256 hex digest."""
     digest = hashlib.sha256()
-    with urllib.request.urlopen(url) as response, open(tmp, "wb") as f:
+    # The Windows store can hold a root and an intermediate with the same name.
+    # Python loads them in random order, and OpenSSL 1.1.1 fails if it picks the
+    # intermediate and that one's own root is missing. This flag, the default
+    # since Python 3.13, accepts the intermediate.
+    context = ssl.create_default_context()
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    with urllib.request.urlopen(url, context=context) as response, open(tmp, "wb") as f:
         total = int(response.headers.get("Content-Length") or 0)
         done = 0
         while chunk := response.read(1 << 20):
