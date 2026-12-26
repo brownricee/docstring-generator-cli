@@ -1,21 +1,7 @@
-import logging
-import pathlib
-
-import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
-
 from docgen.lora import LoRALinear
 
-logger = logging.getLogger(__name__)
-
-device = "cuda" if torch.cuda.is_available() else "cpu"
-
-MODEL_ID = "Qwen/Qwen2.5-Coder-1.5B"
-
-# Every one of Qwen's layers contains these four nn.Linear modules -- they are
-# the attention part of the layer. Wrapping only these, and leaving the much
-# bigger feed-forward layers beside them alone, is what keeps the trainable
-# count near 0.1-1% of the model.
+# The attention part of every Qwen layer. training/train_small.py adds the
+# feed-forward modules.
 TARGET_MODULES = ("q_proj", "k_proj", "v_proj", "o_proj")
 
 
@@ -58,56 +44,3 @@ def fuse_lora(model) -> int:
         setattr(parent, child_name, child.fuse())
 
     return len(to_fuse)
-
-
-def load_model(adapter_path: pathlib.Path):
-    """Load the base model wrapped with LoRA and restore trained adapter weights.
-
-    Args:
-        adapter_path: Path to a lora_weights.pt saved by training/train.py.
-
-    Returns:
-        A (model, tokenizer) pair, with the model in eval mode.
-    """
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
-    tokenizer.pad_token = tokenizer.eos_token
-
-    # bfloat16 matmul on a CPU without AVX512-BF16 is emulated and crawls.
-    # float32 costs ~6 GB of RAM but is the only usable CPU option; the cuda
-    # branch is unchanged, so Colab eval numbers stay reproducible.
-    dtype = torch.bfloat16 if device == "cuda" else torch.float32
-
-    # torch_dtype=, not dtype=. The `dtype` alias only exists from transformers
-    # 4.56; on 4.51 it is swallowed into config kwargs and the requested dtype
-    # is silently ignored. torch_dtype= is understood by every version in our
-    # supported range.
-    #
-    # attn_implementation="sdpa" asks for PyTorch's fused scaled_dot_product_attention
-    # kernel instead of transformers' eager attention loop. Verified after load,
-    # not just requested: an unsupported kwarg has silently no-op'd before (see
-    # the torch_dtype note above), and scaled_dot_product_attention itself has
-    # existed unconditionally since torch 2.0, so a hard crash here is unlikely --
-    # the real risk is a silent fallback, which only checking model.config catches.
-    model = AutoModelForCausalLM.from_pretrained(
-        MODEL_ID, torch_dtype=dtype, attn_implementation="sdpa"
-    ).to(device)
-    actual_attn = getattr(model.config, "_attn_implementation", None)
-    if actual_attn != "sdpa":
-        logger.warning("requested sdpa attention but got %r", actual_attn)
-    apply_lora(model)
-
-    state_dict = torch.load(adapter_path, map_location=device)
-    result = model.load_state_dict(state_dict, strict=False)
-    # missing_keys is every frozen base-model weight, which never appears in an
-    # adapter-only checkpoint -- only unexpected_keys indicates an actual mismatch.
-    assert not result.unexpected_keys, (
-        f"checkpoint has keys the model doesn't: {result.unexpected_keys}"
-    )
-
-    # Fuse now, not before load_state_dict: fusing must see the trained
-    # lora_A/lora_B values, not their kaiming/zero init.
-    fused = fuse_lora(model)
-    assert fused > 0, "fused nothing -- LoRA wrapping must have failed silently"
-
-    model.eval()
-    return model, tokenizer

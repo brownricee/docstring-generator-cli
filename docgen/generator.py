@@ -23,7 +23,6 @@ from docgen.prompt import build_prompt
 
 logger = logging.getLogger(__name__)
 
-# Same budget training/evaluate.py generates with.
 MAX_NEW_TOKENS = 200
 
 # llama-cpp-python defaults to 512, which a function near scanner.MAX_CODE_CHARS
@@ -201,8 +200,7 @@ class Generator:
                 looped = _is_looping(tokens)
                 return looped
 
-            # temperature=0 is greedy, matching the do_sample=False the model
-            # was evaluated with. repeat_penalty=1.0 is required: llama-cpp's
+            # temperature=0 is greedy. repeat_penalty=1.0 is required: llama-cpp's
             # default of 1.1 is not greedy decoding and changes the output.
             try:
                 out = self.llm(

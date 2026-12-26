@@ -50,7 +50,7 @@ class LoRALinear(nn.Module):
 
 def main():
     # Smoke test only: construct a wrapper and confirm it builds. Loss and
-    # optimizer moved to train.py -- they belong to the training run, not to
+    # optimizer moved to train_small.py -- they belong to the training run, not to
     # the layer definition.
     base = nn.Linear(64, 64)
     model = LoRALinear(base, r=16, alpha=32)
