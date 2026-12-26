@@ -32,12 +32,12 @@ Preconditions: fresh fixtures for RUN and a cached model.
 - **Byte order mark.** `drive exec RUN bom -- fill bom.py --write` Then read `bom.files/bom.py` as bytes. It has a docstring and starts with one `ef bb bf`.
 - **Hard link.** Link first: `.venv/Scripts/python -c "import os,tempfile; d=os.path.join(tempfile.gettempdir(),'verify-docgen','RUN'); os.link(os.path.join(d,'sample.py'), os.path.join(d,'other.py'))"`. Then `drive exec RUN linked -- fill sample.py --write` Both `sample.py` and `other.py` are listed as changed, with the same hash in `linked.json`, and no `.docgen-*` file is left.
 - **CRLF.** `drive exec RUN write-crlf -- fill crlf.py --write` Then open `write-crlf.files/crlf.py` in the evidence folder as bytes. Every line must end in `\r\n`, and none in `\r\r\n`.
-- **Edited mid-run.** With fresh fixtures, start `drive exec RUN edited -- fill sample.py --write` in the background and append a line to the fixture's `sample.py` about 2.5 s later, before generation ends. Exit 0, `skip sample.py: file changed while fill was running`, `wrote 0 docstring(s)`, and the file holds the appended line and no new docstring.
+- **Edited mid-run.** With fresh fixtures, start `drive exec RUN edited -- fill sample.py --write` in the background and append a line to the fixture's `sample.py` about 1.5 s later, before generation ends (the whole run takes about 3 s). Exit 0, `skip sample.py: file changed while fill was running`, `wrote 0 docstring(s)`, and the file holds the appended line and no new docstring.
 
 ## Gotchas
 
 - The `cannot be written in <encoding>` skip has no live recipe, because it needs the model to write a character the file cannot hold. `tests/test_cli.py` covers it with a stubbed model. Report it as not proven live.
 - The in-place fallback, used when a new file cannot replace the old one, is covered by tests. Only its hard-link case is driven here.
 - Most editors hide `\r\r\n`. Count the bytes `0d 0d 0a`.
-- `fill` reads every file before it generates anything, so an edit to any target during the run causes a skip. Leave the fixtures alone unless you are proving `write-edited`.
+- `fill` reads every file first, then generates and writes one file at a time. An edit to a file that is not written yet causes a skip. An edit to a file already written is kept, along with its new docstrings, and causes no skip. Leave the fixtures alone unless you are proving `write-edited`.
 - For the exhaustive check of what insertion may change, use the `verify-docstring-insertion` skill.
