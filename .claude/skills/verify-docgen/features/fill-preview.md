@@ -19,6 +19,7 @@ Preconditions: fresh fixtures for RUN and a cached model.
 
 - **Diff.** `drive exec RUN preview -- fill sample.py` Exit 0. The diff adds a docstring with `Args:` and `Returns:` to `word_count` and to `add`. The last line is `dry run -- pass --write to apply`. No changed files.
 - **Apply.** In a new folder outside any git repo, put a file whose function has a form feed line in its body. Run `docgen fill . > p.diff` there, in `cmd` or a POSIX shell, then `git apply -p0 p.diff`. Exit 0, and the file has the docstring.
+- **Apply from elsewhere.** Repeat with `docgen fill ../f.py > p.diff` from a subfolder. stderr names the folder to run `git apply -p0` in. Run it there. Exit 0, and the file has the docstring. With an absolute path to a file under the current folder, stderr has no such line and the diff applies in place.
 - **Limit.** `drive exec RUN limit -- fill sample.py --limit 1` Exit 0. The diff adds a docstring to `word_count` and none to `add`.
 - **Nothing to do.** `drive exec RUN nothing -- fill documented.py` Exit 0, `nothing to do: no undocumented functions found`, and no `loading model...` line.
 

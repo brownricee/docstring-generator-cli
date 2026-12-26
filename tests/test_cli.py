@@ -153,6 +153,38 @@ def test_git_can_apply_the_preview(tmp_path, monkeypatch, stub, charset, head, r
     assert path.read_bytes() == f'{head}def f():\n    """Café."""\n{rest}'.encode(encoding)
 
 
+@pytest.mark.parametrize("cwd, typed, apply_in", [
+    pytest.param(".", "{root}/pkg/f.py", ".", id="absolute"),
+    pytest.param(".", "pkg/../pkg/f.py", ".", id="dotdot-inside"),
+    pytest.param("sub", "../pkg/f.py", "pkg", id="parent"),
+    pytest.param("sub", "../pkg", "pkg", id="parent-folder"),
+    pytest.param("sub", "{root}/pkg/f.py", "pkg", id="absolute-outside"),
+])
+def test_git_can_apply_the_preview_of_any_path_form(
+    tmp_path, monkeypatch, stub, cwd, typed, apply_in
+):
+    path = tmp_path / "pkg" / "f.py"
+    path.parent.mkdir()
+    path.write_bytes(b"def f():\n    x = 1\n")
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(tmp_path / cwd)
+    stub.text = "Summary line."
+
+    result = runner.invoke(app, ["fill", typed.format(root=tmp_path)])
+    proc = subprocess.run(
+        ["git", "-c", "core.autocrlf=false", "apply", "-p0"],
+        input=result.stdout_bytes,
+        capture_output=True,
+        cwd=tmp_path / apply_in,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert b"Summary line." in path.read_bytes()
+    # git refuses paths outside its folder, so the user must be told to move.
+    told_to_move = f"run `git apply -p0` in {(tmp_path / apply_in).resolve()}\n"
+    assert (told_to_move in result.output) == (apply_in != cwd)
+
+
 def test_preview_on_a_terminal_is_readable(tmp_path, monkeypatch, stub):
     """A terminal shows one encoding, which may not be the file's."""
 
@@ -185,7 +217,7 @@ def test_non_ascii_output(tmp_path, stub, command, charset, shown):
 
     assert result.exit_code == 0, result.exception
     if command == "fill":  # a diff holds the file's own bytes, like git's
-        assert "/café_ф.py\n".encode("utf-8") in result.stdout_bytes
+        assert "+++ café_ф.py\n".encode("utf-8") in result.stdout_bytes
         assert "def ф(thing):\n".encode("utf-8") in result.stdout_bytes
         assert "dry run" in result.output
     else:
