@@ -200,7 +200,7 @@ def download(monkeypatch, tmp_path):
     monkeypatch.setattr(generator, "CACHE_DIR", tmp_path / "cache")
 
     def serve(data: bytes):
-        monkeypatch.setattr(generator.urllib.request, "urlopen", lambda url: FakeResponse(data))
+        monkeypatch.setattr(generator.urllib.request, "urlopen", lambda *_, **k: FakeResponse(data))
 
     return generator, serve
 
@@ -231,7 +231,7 @@ def test_download_network_error_is_reported(download, monkeypatch):
 
     generator, _ = download
 
-    def boom(url):
+    def boom(url, **_):
         raise urllib.error.URLError("offline")
 
     monkeypatch.setattr(generator.urllib.request, "urlopen", boom)
