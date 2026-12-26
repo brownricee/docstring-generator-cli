@@ -10,17 +10,18 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from docgen.model import TARGET_MODULES, apply_lora, fuse_lora
 from docgen.prompt import build_prompt
-from training.train import DATA_DIR, collate, load_jsonl, trainable_fraction
+from training.data import DATA_DIR, load_jsonl
 
 MODEL_ID = "Qwen/Qwen2.5-Coder-0.5B"
 OUT_DIR = pathlib.Path(__file__).resolve().parent.parent / "checkpoints" / "merged-0.5b"
 
-# The small model needs more capacity than train.py's attention-only adapters.
+# Attention-only adapters do not give a model this small enough capacity.
 TARGETS = TARGET_MODULES + ("gate_proj", "up_proj", "down_proj")
 RANK = 32
 LR = 2e-4
 BATCH_SIZE = 8
 WARMUP_STEPS = 100
+MAX_LENGTH = 768
 
 # Limits that keep a run inside 8 GB of GPU memory. Neither changes the gradients.
 MAX_PADDED_TOKENS = 2000  # per forward pass
@@ -35,6 +36,55 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--steps", type=int, help="stop early, to try the script out")
     return parser.parse_args()
+
+
+def trainable_fraction(model) -> tuple[int, int]:
+    """Return (trainable, total) parameter counts."""
+    trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    total = sum(p.numel() for p in model.parameters())
+    return trainable, total
+
+
+def collate(batch, tokenizer):
+    """Tokenize a batch, and hide the prompt from the loss.
+
+    Each example is prompt + docstring. Score the whole thing and most of the
+    loss comes from re-typing the function the model was just handed. So set
+    every prompt position in `labels` to -100, a value both
+    nn.CrossEntropyLoss and HuggingFace skip when averaging.
+
+    How: tokenize the prompt alone to get its token count n, tokenize
+    prompt + docstring for input_ids, copy those to labels, set labels[:n] =
+    -100.
+    """
+    prompts = [build_prompt(ex["code"]) for ex in batch]
+    # Append eos so the model is supervised to stop. Padding reuses eos_token, but
+    # pad positions are masked out below, so without this the model never sees a
+    # scored end-of-sequence and generates past the docstring at inference. A row
+    # that hits MAX_LENGTH loses its eos to truncation -- rare enough to accept.
+    texts = [
+        prompt + ex["docstring"] + tokenizer.eos_token
+        for prompt, ex in zip(prompts, batch)
+    ]
+
+    encoded = tokenizer(
+        texts, return_tensors="pt", padding=True, truncation=True, max_length=MAX_LENGTH
+    )
+    input_ids = encoded["input_ids"]
+    attention_mask = encoded["attention_mask"]
+    labels = input_ids.clone()
+
+    for i, prompt in enumerate(prompts):
+        n = len(tokenizer(prompt, truncation=True, max_length=MAX_LENGTH)["input_ids"])
+        # If truncation cut a row at or before the end of its prompt, masking the
+        # whole prompt would leave the row with zero supervised tokens -- and
+        # cross-entropy over zero elements is nan, which the next backward()
+        # writes into every LoRA weight. Always leave one token scored.
+        n = min(n, input_ids.shape[1] - 1)
+        labels[i, :n] = -100
+    labels[attention_mask == 0] = -100
+
+    return {"input_ids": input_ids, "attention_mask": attention_mask, "labels": labels}
 
 
 def make_batches(data: list[dict], rng: random.Random) -> list[list[dict]]:

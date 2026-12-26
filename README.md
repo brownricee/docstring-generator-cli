@@ -69,25 +69,6 @@ because PowerShell re-encodes what `>` saves.
 | `--limit 5` | Stops after generating 5 docstrings |
 | `--model path/to/docgen.gguf` | Uses your own model file instead of the download |
 
-## Choose a model
-
-There are two models. `docgen` uses the small one unless you pass `--model`.
-
-| Model | Size | Choose it for |
-|---|---|---|
-| Small (default) | 420 MB | Speed, a small download and low memory use |
-| Large | 1.65 GB | Slightly more accurate descriptions |
-
-To use the large model, download
-[docgen-q8_0.gguf](https://github.com/brownricee/docstring-generator-cli/releases/download/gguf-v1/docgen-q8_0.gguf)
-and pass its path:
-
-```bash
-docgen fill examples/sample.py --model path/to/docgen-q8_0.gguf
-```
-
-To go back to the small model, leave out `--model`.
-
 ## Limits
 
 Read the generated text before you commit it. `docgen` checks that the `Args:`,
@@ -112,14 +93,13 @@ byte order mark.
 
 ## How it works
 
-Both models are fine-tuned with LoRA on about 24.7k function and docstring pairs
-from CodeSearchNet. The small one is based on Qwen2.5-Coder-0.5B, and the large
-one on Qwen2.5-Coder-1.5B. The LoRA layer is written from scratch in PyTorch, in
-`docgen/lora.py`. It adds small trainable matrices to frozen layers, so training
-updates only a small share of the parameters.
+The model is Qwen2.5-Coder-0.5B, fine-tuned with LoRA on about 24.7k function
+and docstring pairs from CodeSearchNet. The LoRA layer is written from scratch
+in PyTorch, in `docgen/lora.py`. It adds small trainable matrices to frozen
+layers, so training updates only a small share of the parameters.
 
-For the CLI, each trained adapter is merged into its base model and quantized to
-a single GGUF file. `llama-cpp-python` runs that file, so using `docgen` doesn't
+For the CLI, the trained adapter is merged into the base model and quantized to a
+single GGUF file. `llama-cpp-python` runs that file, so using `docgen` doesn't
 require PyTorch.
 
 ## Project structure
@@ -131,19 +111,17 @@ docstring-generator-cli/
 │   ├── scanner.py         # Finds undocumented functions, prepares prompt input
 │   ├── generator.py       # Runs the model, cleans and validates its output
 │   ├── inserter.py        # libcst insertion, leaves the rest of the file unchanged
-│   ├── model.py           # Base model + LoRA + adapter loading (training/export only)
+│   ├── model.py           # Adds LoRA layers to a model and fuses them (training only)
 │   ├── lora.py            # LoRALinear module (LoRA adapter for an nn.Linear layer)
 │   ├── prompt.py          # build_prompt, shared with training
 │   └── astutils.py        # AST helpers + Google-style section checks
 ├── training/              # Not shipped; imports from docgen
 │   ├── data_pipeline.py   # Filters CodeSearchNet down to clean, Google-style (code, docstring) pairs
-│   ├── train.py           # Trains the large model
-│   ├── train_small.py     # Trains the small model
-│   ├── load_adapter.py    # Loads the base model + trained LoRA adapter for inference
-│   ├── export_gguf.py     # Fuses the adapter into the base model for GGUF conversion
-│   └── evaluate.py        # Base-vs-fine-tuned (or torch-vs-GGUF) comparison on held-out test.jsonl
-├── data/                  # Generated train/val/test JSONL (committed, so Colab clones get it)
-├── checkpoints/           # Trained LoRA weights (gitignored, see "Getting the trained weights")
+│   ├── data.py            # Reads the JSONL files in data/
+│   ├── train_small.py     # Trains the model and saves it merged
+│   └── evaluate.py        # Scores GGUF files on held-out test.jsonl
+├── data/                  # Generated train/val/test JSONL (committed)
+├── checkpoints/           # Training and export output (gitignored)
 ├── tests/                 # Run with `pytest`, no model required
 ├── examples/sample.py     # A small partially-documented module to try the CLI on
 ├── pyproject.toml         # Packaging; `pip install -e .` provides the `docgen` command
@@ -190,7 +168,7 @@ filters it down to clean training pairs:
 
 The current dataset has about 24.7k training, 1k validation and 1.7k test pairs.
 
-### Training the small model
+### Training the model
 
 This needs an NVIDIA GPU with 8 GB of memory:
 
@@ -198,66 +176,25 @@ This needs an NVIDIA GPU with 8 GB of memory:
 python -m training.train_small    # -> checkpoints/merged-0.5b/
 ```
 
-### Getting the large model's trained weights
-
-`training/train.py` trains the large model. Its LoRA adapter isn't committed to
-git. It's attached to a [GitHub Release](https://github.com/brownricee/docstring-generator-cli/releases) instead:
-
-```bash
-gh release download adapter-v1 --pattern lora_weights.pt --dir checkpoints
-```
-
-You can also download `lora_weights.pt` from the Releases page and put it in
-`checkpoints/` yourself.
-
-Then check that it loads:
-
-```bash
-python -m training.load_adapter
-```
-
 ### Evaluation
 
-For the large model, `training/evaluate.py` compares the base model against the
-fine-tuned model on a fixed random sample of `data/test.jsonl`. A docstring passes if it meets the
-same section rules used to filter the training data (`is_google_style`). The
-pass-rate measures format, not whether the description is correct.
+`training/evaluate.py` runs a GGUF file on a fixed random sample of
+`data/test.jsonl`. A docstring passes if it meets the same section rules used to
+filter the training data (`is_google_style`). The pass-rate measures format, not
+whether the description is correct.
 
 ```bash
-python -m training.evaluate          # 30 samples by default
-python -m training.evaluate --n 100  # larger sample, slower on CPU
+python -m training.evaluate --n 100 --gguf checkpoints/docgen-0.5b-q5_k_m.gguf
 ```
 
-It also prints the share of parameters that LoRA trains, and a few examples with
-the code, the reference docstring and both models' outputs side by side.
+The default is 30 samples. To score several files, repeat `--gguf`. The script
+runs on the CPU and needs `docgen` [installed](#install), but not PyTorch.
 
-| Run | r | alpha | lr | epochs | trainable % | base pass-rate | fine-tuned pass-rate |
-|---|---|---|---|---|---|---|---|
-| baseline | 16 | 32 | 2e-4 | 3 | 0.282% | 23/100 (23.0%) | 99/100 (99.0%) |
-
-#### Quantized model and torch model
-
-With `--gguf`, the script compares the large model in torch against GGUF exports
-of either model on the same samples. It reports each export's pass-rate and how
-many of its outputs are identical, after cleanup, to the torch model's:
-
-```bash
-python -m training.evaluate --n 100 --gguf checkpoints/docgen-f16.gguf --gguf checkpoints/docgen-q8_0.gguf
-```
-
-This needs `llama-cpp-python`, which `requirements.txt` leaves out so Colab
-training runs don't compile it. The torch reference pass is the slow part on
-CPU, and a GPU speeds it up. The GGUF passes run on CPU either way.
-
-| Model | pass-rate |
-|---|---|
-| Large, torch | 99/100 |
-| Large, GGUF | 98/100 |
-| Small, GGUF | 99/100 |
+The released model passes 99 of 100.
 
 ### Exporting the GGUF model
 
-For the small model, after `training.train_small`:
+After `training.train_small`, convert and quantize the merged model:
 
 ```bash
 git clone https://github.com/ggml-org/llama.cpp
@@ -270,15 +207,6 @@ llama-imatrix -m checkpoints/docgen-0.5b-f16.gguf -f checkpoints/merged-0.5b/cal
     -o checkpoints/docgen-0.5b.imatrix -c 512 --chunks 80
 llama-quantize --imatrix checkpoints/docgen-0.5b.imatrix checkpoints/docgen-0.5b-f16.gguf \
     checkpoints/docgen-0.5b-q5_k_m.gguf Q5_K_M
-```
-
-For the large model, with the adapter in `checkpoints/`:
-
-```bash
-python -m training.export_gguf    # fuses the adapter -> checkpoints/merged/
-PYTHONPATH=llama.cpp/gguf-py python llama.cpp/convert_hf_to_gguf.py checkpoints/merged \
-    --outtype f16 --outfile checkpoints/docgen-f16.gguf
-llama-quantize checkpoints/docgen-f16.gguf checkpoints/docgen-q8_0.gguf Q8_0
 ```
 
 ## License
