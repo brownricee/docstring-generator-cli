@@ -217,7 +217,7 @@ def test_non_ascii_output(tmp_path, stub, command, charset, shown):
 
     assert result.exit_code == 0, result.exception
     if command == "fill":  # a diff holds the file's own bytes, like git's
-        assert "/café_ф.py\n".encode("utf-8") in result.stdout_bytes
+        assert "+++ café_ф.py\n".encode("utf-8") in result.stdout_bytes
         assert "def ф(thing):\n".encode("utf-8") in result.stdout_bytes
         assert "dry run" in result.output
     else:

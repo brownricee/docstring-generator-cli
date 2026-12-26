@@ -70,16 +70,19 @@ def _scan_files(path: pathlib.Path):
         yield file, source, missing, count
 
 
-def _echo_diff(file: pathlib.Path, source: str, new_source: str, encoding: str) -> None:
-    """Print a diff of the file's bytes that `git apply -p0` accepts."""
-    name = os.fsencode(file.as_posix())
+def _echo_diff(name: pathlib.Path, source: str, new_source: str, encoding: str) -> None:
+    """Print a diff of the file's bytes that `git apply -p0` accepts.
+
+    name is the file's path relative to the folder where git will run.
+    """
+    header = os.fsencode(name.as_posix())
     lines = difflib.diff_bytes(
         difflib.unified_diff,
         # BytesIO ends a line only at \n, as git does. splitlines() does not.
         list(io.BytesIO(source.encode(encoding))),
         list(io.BytesIO(new_source.encode(encoding))),
-        fromfile=name,
-        tofile=name,
+        fromfile=header,
+        tofile=header,
     )
     diff = b"".join(
         line if line.endswith(b"\n") else line + b"\n\\ No newline at end of file\n"
@@ -135,6 +138,15 @@ def fill(
 
     engine = gen.load_generator(model)
 
+    # git apply refuses paths outside the folder it runs in.
+    root = path.resolve()
+    cwd = pathlib.Path.cwd().resolve()
+    if root.is_relative_to(cwd):
+        apply_in = cwd
+    else:
+        apply_in = root if root.is_dir() else root.parent
+
+    previewed = False
     written = 0
     generated = 0
     # One file at a time: the model runs one function at a time anyway, so this
@@ -206,9 +218,14 @@ def fill(
             written += len(inserted)
             typer.echo(f"  wrote {len(inserted)} docstring(s) to {file}")
         else:
-            _echo_diff(file, source, new_source, encoding)
+            name = (root / file.relative_to(path)).relative_to(apply_in)
+            _echo_diff(name, source, new_source, encoding)
+            previewed = True
 
     if write:
         typer.echo(f"\nwrote {written} docstring(s)")
     else:
         typer.echo("\ndry run -- pass --write to apply")
+        if previewed and apply_in != cwd:
+            # On stderr, so it still shows when the diff is saved to a file.
+            typer.echo(f"to apply this diff, run `git apply -p0` in {apply_in}", err=True)
