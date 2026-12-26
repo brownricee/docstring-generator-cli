@@ -1,7 +1,13 @@
 import ast
+import functools
+import hashlib
+import http.server
 import importlib.metadata
+import pathlib
 import re
+import ssl
 import sys
+import threading
 
 import pytest
 from packaging.requirements import Requirement
@@ -200,8 +206,6 @@ def download(monkeypatch, tmp_path):
 
 
 def test_download_with_matching_checksum_is_cached(download, monkeypatch):
-    import hashlib
-
     generator, serve = download
     data = b"fake gguf"
     monkeypatch.setattr(generator, "MODEL_SHA256", hashlib.sha256(data).hexdigest())
@@ -233,6 +237,34 @@ def test_download_network_error_is_reported(download, monkeypatch):
     monkeypatch.setattr(generator.urllib.request, "urlopen", boom)
     with pytest.raises(SystemExit, match="--model"):
         generator.resolve_model()
+
+
+def test_download_trusts_an_intermediate_whose_root_is_missing(download, monkeypatch, tmp_path):
+    # The Windows store holds such a certificate for github.com's issuer.
+    generator, _ = download
+    data = b"fake gguf"
+    (tmp_path / "model.gguf").write_bytes(data)
+
+    tls = pathlib.Path(__file__).parent / "tls"
+    monkeypatch.setenv("SSL_CERT_FILE", str(tls / "intermediate.pem"))
+    monkeypatch.setenv("NO_PROXY", "localhost")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(tls / "localhost.pem")
+
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=tmp_path)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setattr(
+            generator, "MODEL_URL", f"https://localhost:{server.server_port}/model.gguf"
+        )
+        monkeypatch.setattr(generator, "MODEL_SHA256", hashlib.sha256(data).hexdigest())
+        try:
+            path = generator.resolve_model()
+        finally:
+            server.shutdown()
+
+    assert path.read_bytes() == data
 
 
 @pytest.mark.parametrize("newline", ["\r\n", "\r"])
