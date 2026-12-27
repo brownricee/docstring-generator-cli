@@ -25,7 +25,8 @@ classifiers = [
 # PEP-604 union evaluated at import, so 3.9 raises TypeError on import.
 requires-python = ">=3.10"
 dependencies = [
-    "typer>=0.12",
+    # Older versions with click 8.3 or newer run --version on every command.
+    "typer>=0.13",
     "libcst>=1.1",
 ]
 
