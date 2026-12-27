@@ -118,6 +118,12 @@ def test_iter_py_files_skips_vendored_and_build_dirs(tmp_path):
     assert iter_py_files(tmp_path) == [keep]
 
 
+@pytest.mark.parametrize("name", ["gui.pyw", "OLD.PY"])
+def test_iter_py_files_finds_every_python_extension(tmp_path, name):
+    path = write(tmp_path, "def f():\n    pass\n", name)
+    assert iter_py_files(tmp_path) == [path]
+
+
 def test_read_write_source_preserve_crlf(tmp_path):
     path = write(tmp_path, "def f(a):\r\n    return a\r\n")
     source = read_source(path)
