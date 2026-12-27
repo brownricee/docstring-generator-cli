@@ -63,21 +63,6 @@ Write the docstrings to the file:
 docgen fill examples/sample.py --write
 ```
 
-`--write` generates the docstrings again. To apply the exact preview you
-reviewed, save it and use git:
-
-```bash
-docgen fill examples/ > docs.diff
-git apply -p0 docs.diff
-```
-
-In Windows PowerShell 5.1, run the first command in `cmd` or Git Bash instead,
-because PowerShell re-encodes what `>` saves.
-
-If you preview files outside the current folder, such as `../examples/`, git
-can't apply the diff from there. `docgen` prints the folder to run
-`git apply -p0` in.
-
 | Option | What it does |
 |---|---|
 | `--write` | Changes the files in place |
