@@ -1,4 +1,5 @@
 import ast
+import ctypes
 import errno
 import io
 import os
@@ -110,7 +111,7 @@ def _replace(target: Path, data: bytes) -> bool:
     Returns False, with target untouched, if a new file cannot stand in for it:
     the folder refuses new files, the temporary path is too long, target is
     open elsewhere (Windows) or a mount point, or the swap would change its
-    owner or split its hard links.
+    owner or Windows permissions, or split its hard links.
     """
     # Not tempfile: on Windows it retries for minutes in a folder it cannot write to.
     tmp = target.with_name(f".{target.name}.docgen-{os.getpid()}")
@@ -128,6 +129,9 @@ def _replace(target: Path, data: bytes) -> bool:
     try:
         with f:
             shutil.copymode(target, tmp)
+            # Before the write, so other users cannot read data from tmp.
+            if os.name == "nt" and not _same_windows_security(target, tmp):
+                return False
             f.write(data)
         old, new = target.stat(), tmp.stat()
         if old.st_nlink > 1 or (old.st_uid, old.st_gid) != (new.st_uid, new.st_gid):
@@ -139,6 +143,24 @@ def _replace(target: Path, data: bytes) -> bool:
         return True
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def _same_windows_security(a: Path, b: Path) -> bool:
+    """True if both files have the same owner, group and permissions.
+
+    False if Windows does not let us read them.
+    """
+    get = ctypes.WinDLL("advapi32").GetFileSecurityW
+    info = 0x1 | 0x2 | 0x4  # owner, group, access list
+    descriptors = []
+    for path in (a, b):
+        size = ctypes.c_ulong()
+        get(str(path), info, None, 0, ctypes.byref(size))
+        buffer = ctypes.create_string_buffer(size.value)
+        if not get(str(path), info, buffer, size, ctypes.byref(size)):
+            return False
+        descriptors.append(buffer.raw)
+    return descriptors[0] == descriptors[1]
 
 
 def _overwrite(target: Path, data: bytes) -> None:
