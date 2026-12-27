@@ -43,5 +43,4 @@ Keep each pull request concise, with one clear purpose.
    `brownricee/docstring-generator-cli:main`.
 6. In the description, explain what changed and why, link the related issue if
    there is one, and say how you tested the change. For visible changes, add
-   before and after screenshots or terminal output. Add a screen recording if it
-   helps.
+   before and after screenshots or terminal output.
