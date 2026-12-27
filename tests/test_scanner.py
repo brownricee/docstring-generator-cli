@@ -124,6 +124,15 @@ def test_iter_py_files_finds_every_python_extension(tmp_path, name):
     assert iter_py_files(tmp_path) == [path]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="junctions are a Windows feature")
+def test_iter_py_files_does_not_loop_through_a_junction(tmp_path):
+    path = write(tmp_path, "def f():\n    pass\n", "a.py")
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(tmp_path / "loop"), str(tmp_path)], check=True)
+    errors = []
+    assert iter_py_files(tmp_path, onerror=errors.append) == [path]
+    assert errors == []
+
+
 def test_read_write_source_preserve_crlf(tmp_path):
     path = write(tmp_path, "def f(a):\r\n    return a\r\n")
     source = read_source(path)
