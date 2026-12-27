@@ -60,13 +60,22 @@ def _unchanged(file: pathlib.Path, source: str) -> bool:
 
 
 def _scan_files(path: pathlib.Path):
-    """Yield (file, source, missing, count) for each file, reporting the ones skipped."""
-    for file in iter_py_files(path):
+    """Yield (file, source, missing, count) for each file.
+
+    A file that cannot be read or parsed, or a folder that cannot be listed,
+    is reported, then yielded as (path, None, [], 0).
+    """
+    errors = []
+    files = iter_py_files(path, onerror=errors.append)
+    for exc in errors:
+        typer.echo(f"  skip {exc.filename}: could not list the folder ({exc.strerror})")
+        yield pathlib.Path(exc.filename), None, [], 0
+    for file in files:
         try:
             source, missing, count = scan_file(file)
         except Unsupported as exc:
             typer.echo(f"  skip {file}: {exc}")
-            continue
+            source, missing, count = None, [], 0
         yield file, source, missing, count
 
 
@@ -96,17 +105,33 @@ def _echo_diff(name: pathlib.Path, source: str, new_source: str, encoding: str) 
 
 
 @app.command()
-def scan(path: pathlib.Path = PathArg):
+def scan(
+    path: pathlib.Path = PathArg,
+    check: bool = typer.Option(
+        False, "--check",
+        help="Exit 1 if a function has no docstring or a path cannot be checked.",
+    ),
+):
     """List functions that have no docstring. Loads no model."""
     total = 0
     gaps = 0
-    for file, _, missing, count in _scan_files(path):
+    skipped = 0
+    for file, source, missing, count in _scan_files(path):
+        if source is None:
+            skipped += 1
         total += count
         for record in missing:
             gaps += 1
             typer.echo(f"{file}:{record['lineno']}  {record['qualname']}")
 
     typer.echo(f"\n{gaps} of {total} functions missing docstrings")
+
+    if check:
+        if skipped:
+            paths = "path" if skipped == 1 else "paths"
+            typer.echo(f"{skipped} {paths} could not be checked", err=True)
+        if gaps or skipped:
+            raise typer.Exit(1)
 
 
 @app.command()

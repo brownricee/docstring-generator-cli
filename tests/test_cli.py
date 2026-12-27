@@ -86,6 +86,70 @@ def test_scan_lists_gaps(module):
     assert "2 of 3 functions missing docstrings" in result.output
 
 
+def test_scan_check_fails_on_gaps(module):
+    plain = runner.invoke(app, ["scan", str(module)])
+    checked = runner.invoke(app, ["scan", str(module), "--check"])
+
+    assert (plain.exit_code, checked.exit_code) == (0, 1)
+    assert "2 of 3 functions missing docstrings" in checked.output
+    assert checked.stdout_bytes == plain.stdout_bytes
+
+
+DOCUMENTED = 'def f():\n    """Done."""\n    return 1\n'
+
+
+def test_scan_check_passes_when_everything_is_documented(tmp_path):
+    write_source(tmp_path / "done.py", DOCUMENTED)
+    result = runner.invoke(app, ["scan", str(tmp_path), "--check"])
+    assert result.exit_code == 0
+    assert "0 of 1 functions missing docstrings" in result.output
+
+
+@pytest.mark.parametrize("broken, message", [
+    (["b.py"], b"1 path could not be checked"),
+    (["b.py", "c.py"], b"2 paths could not be checked"),
+])
+def test_scan_check_fails_on_a_file_it_cannot_scan(tmp_path, broken, message):
+    """Real pipes: older click versions mix stderr into CliRunner's stdout."""
+    write_source(tmp_path / "a.py", DOCUMENTED)
+    for name in broken:
+        write_source(tmp_path / name, "def f(:\n")
+
+    plain, checked = (
+        subprocess.run(
+            [sys.executable, "-c", "from docgen.cli import app; app()", "scan", str(tmp_path), *flags],
+            capture_output=True,
+            cwd=REPO_ROOT,
+        )
+        for flags in ([], ["--check"])
+    )
+
+    assert (plain.returncode, checked.returncode) == (0, 1)
+    assert b"0 of 1 functions missing docstrings" in checked.stdout
+    assert checked.stdout == plain.stdout
+    assert (plain.stderr, checked.stderr.strip()) == (b"", message)
+
+
+def test_scan_check_fails_on_a_folder_it_cannot_list(tmp_path, monkeypatch):
+    write_source(tmp_path / "a.py", DOCUMENTED)
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    write_source(locked / "b.py", SOURCE)
+    scandir = os.scandir
+
+    def deny(path):
+        if Path(path) == locked:
+            raise PermissionError(13, "Permission denied", str(path))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", deny)
+    plain = runner.invoke(app, ["scan", str(tmp_path)])
+    checked = runner.invoke(app, ["scan", str(tmp_path), "--check"])
+
+    assert (plain.exit_code, checked.exit_code) == (0, 1)
+    assert f"skip {locked}: could not list the folder" in checked.output
+
+
 def test_scan_does_not_import_torch(module):
     """`scan` must stay instant -- a model import would cost seconds.
 

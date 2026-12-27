@@ -48,6 +48,23 @@ examples/sample.py:35  Accumulator.add
 3 of 4 functions missing docstrings
 ```
 
+To fail a CI build when a function has no docstring, add `--check`:
+
+```bash
+docgen scan . --check
+```
+
+It prints the same list. It exits 1 if a function has no docstring, or if a file
+or folder cannot be read or parsed. Otherwise it exits 0. A wrong path or option
+exits 2. Without `--check`, `scan` exits 0 even when it finds gaps.
+
+In GitHub Actions, after the step that sets up Python:
+
+```yaml
+- run: pip install docstring-generator-cli
+- run: docgen scan . --check
+```
+
 Preview the generated docstrings as a diff:
 
 ```bash

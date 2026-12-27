@@ -31,17 +31,19 @@ SKIP_DIRS = frozenset({
 })
 
 
-def iter_py_files(path: Path) -> list[Path]:
+def iter_py_files(path: Path, onerror=None) -> list[Path]:
     """Return the .py files under path, or path itself if it is a file.
 
     Directories in SKIP_DIRS (virtualenvs, VCS metadata, build output, ...) are
     not descended into: `fill --write` must never rewrite vendored or generated
     code. A path given explicitly is always honored.
+
+    onerror is called with the OSError for each folder that cannot be listed.
     """
     if path.is_file():
         return [path]
     found = []
-    for root, dirs, files in os.walk(path):
+    for root, dirs, files in os.walk(path, onerror=onerror):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.endswith(".egg-info")]
         found.extend(Path(root) / f for f in files if f.endswith(".py"))
     return sorted(found)
