@@ -1,6 +1,7 @@
 import ast
 import errno
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -170,6 +171,21 @@ def test_write_source_keeps_the_mode_and_the_symlink(tmp_path):
     assert link.is_symlink()
     assert path.read_bytes() == b"y = 2\n"
     assert path.stat().st_mode & 0o777 == 0o755
+
+
+@pytest.mark.skipif(os.name != "nt", reason="uses icacls")
+def test_write_source_keeps_windows_permissions(tmp_path):
+    path = write(tmp_path, "x = 1\n")
+
+    def icacls(*args):
+        return subprocess.run(["icacls", path, *args], check=True, capture_output=True).stdout
+
+    icacls("/inheritance:r", "/grant:r", "*S-1-1-0:F")  # only Everyone, nothing from the folder
+    before = icacls()
+    write_source(path, "y = 2\n")
+    assert icacls() == before
+    assert path.read_bytes() == b"y = 2\n"
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_write_source_updates_every_hard_link(tmp_path):
