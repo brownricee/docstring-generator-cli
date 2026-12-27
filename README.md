@@ -55,8 +55,8 @@ docgen scan . --check
 ```
 
 It prints the same list. It exits 1 if a function has no docstring, or if a file
-or folder cannot be read or parsed. Otherwise it exits 0. A wrong path or option
-exits 2. Without `--check`, `scan` exits 0 even when it finds gaps.
+or folder inside the path cannot be read or parsed. Otherwise it exits 0. A wrong
+option, or a path that does not exist, exits 2. Without `--check`, `scan` exits 0 even when it finds gaps.
 
 In GitHub Actions, after the step that sets up Python:
 
@@ -92,8 +92,10 @@ Read the generated text before you commit it. `docgen` checks that the `Args:`,
 `Returns:` and `Yields:` sections match the function. It cannot check that the
 description is right.
 
-When you scan a folder, `docgen` ignores directories such as `.venv`,
-`node_modules`, `build` and `.git`.
+When you scan a folder, `docgen` reads the `.py` and `.pyw` files in it. It
+ignores directories such as `.venv`, `node_modules`, `build` and `.git`, and does
+not follow symbolic links to directories. To include one of these, name it as the
+path.
 
 `fill` prints a `skip` line with the reason, and goes on, when:
 

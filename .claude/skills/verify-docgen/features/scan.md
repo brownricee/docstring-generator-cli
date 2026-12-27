@@ -37,4 +37,5 @@ Preconditions: fresh fixtures for RUN.
 
 - The total leaves out the functions of a skipped file, so `--check` can exit 1 after a total of `0 of 3`. Stderr then says how many paths could not be checked.
 - `drive.py` forces UTF-8 output. Only `PYTHONIOENCODING` overrides it, so the normal recipes never reach the escapes.
+- A symbolic link to a folder is not followed or reported, so `--check` can pass with gaps behind it. Windows junctions are followed.
 - A folder on the skip list is still scanned when it is the path you name.
