@@ -49,7 +49,7 @@ RUN names keep runs apart, so two can go side by side. Each `fill` needs about 0
 
 - `LABEL.stdout.txt` and `LABEL.stderr.txt`
 - `LABEL.json`: command, exit code, seconds, changed files, and file hashes before and after
-- `LABEL.files/`: a copy of each file the command changed
+- `LABEL.files/`: a copy of each file the command changed. On Windows, a copy whose path would be too long is named by its hash in `LABEL.json`
 
 Proof standards:
 

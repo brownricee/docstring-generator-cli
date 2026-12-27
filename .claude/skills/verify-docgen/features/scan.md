@@ -1,13 +1,13 @@
 # Scan for gaps
 
-`docgen scan` lists each function without a docstring as `file:line  name`, then a total. It loads no model and changes nothing.
+`docgen scan` lists each function without a docstring as `file:line  name`, then a total. The name includes the enclosing classes and functions. It loads no model and changes nothing.
 
 ## Sub-features
 
 - `scan-dir` scans a folder and its subfolders.
 - `scan-file` scans one file.
 - `scan-skip` leaves out virtualenvs, VCS folders and build output. It names each file that it cannot read, decode or parse, with the reason.
-- `scan-encoding` reads a file in the encoding it declares, and prints a `\uXXXX` escape for a name that the output encoding cannot hold.
+- `scan-encoding` reads a file in the encoding it declares, and prints an escape such as `\u0444` for a name that the output encoding cannot hold.
 - `scan-missing` rejects a path that does not exist.
 
 ## How to get to it (user POV)
@@ -19,8 +19,9 @@
 
 Preconditions: fresh fixtures for RUN.
 
-- **Folder.** `drive exec RUN scan -- scan .` Exit 0 in under about 2 s, last line `12 of 15 functions missing docstrings`, no changed files.
+- **Folder.** `drive exec RUN scan -- scan .` Exit 0 in under about 2 s, last line `14 of 17 functions missing docstrings`, no changed files.
 - **Skips.** In the same output, `vendored` does not appear, and `skip broken.py: could not parse the file` does.
+- **Nested names.** In the folder output, `outdented.py:2  Report.render` and `outdented.py:7  Report.render.tag` appear.
 - **File.** `drive exec RUN scan-file -- scan sample.py` Lists `word_count` at line 22, `Accumulator.__init__` at 32 and `Accumulator.add` at 35, then `3 of 4 functions missing docstrings`.
 - **Declared encoding.** In the folder output, `latin1.py:5  double` appears.
 - **Byte order mark.** In the folder output, `bom.py:1  add` appears.
