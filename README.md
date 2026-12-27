@@ -32,42 +32,57 @@ pip install docstring-generator-cli
 
 ## Usage
 
-The commands below use [examples/sample.py](https://github.com/brownricee/docstring-generator-cli/blob/main/examples/sample.py)
-from this repo. Replace it with any file or folder of your own.
+Open a terminal in your project folder. The `.` in these commands means the
+current folder. You can use the path of a file or another folder instead.
 
-List the functions that have no docstring. This doesn't need the model:
+| Command | What it does |
+|---|---|
+| `docgen scan .` | Lists the functions that have no docstring |
+| `docgen fill .` | Shows the docstrings it would add, and changes no files |
+| `docgen fill . --write` | Adds the docstrings to your files |
+| `docgen scan . --check` | Lists the same functions as `scan`, and exits 1 if there are any |
+
+### 1. Find functions without docstrings
 
 ```bash
-docgen scan examples/
+docgen scan .
 ```
 ```
-examples/sample.py:22  word_count
-examples/sample.py:32  Accumulator.__init__
-examples/sample.py:35  Accumulator.add
+sample.py:22  word_count
+sample.py:32  Accumulator.__init__
+sample.py:35  Accumulator.add
 
 3 of 4 functions missing docstrings
 ```
 
-Preview the generated docstrings as a diff:
+### 2. Preview the docstrings
 
 ```bash
-docgen fill examples/sample.py
+docgen fill .
 ```
 
-The first `fill` downloads the model (420 MB) to `~/.cache/docgen/`, or
-`%LOCALAPPDATA%\docgen` on Windows. Later runs reuse it.
+This prints the changes as a diff. The first `fill` downloads the model (420 MB)
+to `~/.cache/docgen/`, or `%LOCALAPPDATA%\docgen` on Windows. Later runs reuse it.
 
-Write the docstrings to the file:
+To try it on a few functions first, add `--limit 5`. To use your own model file,
+add `--model path/to/docgen.gguf`.
+
+### 3. Add the docstrings to your files
 
 ```bash
-docgen fill examples/sample.py --write
+docgen fill . --write
 ```
 
-| Option | What it does |
-|---|---|
-| `--write` | Changes the files in place |
-| `--limit 5` | Stops after generating 5 docstrings |
-| `--model path/to/docgen.gguf` | Uses your own model file instead of the download |
+This generates the docstrings again, then saves them in your files.
+
+### Check for missing docstrings before you merge
+
+```bash
+docgen scan . --check
+```
+
+This exits 1 if a function has no docstring, or if `docgen` cannot read a file or
+folder. Otherwise it exits 0.
 
 ## Limits
 
@@ -75,8 +90,9 @@ Read the generated text before you commit it. `docgen` checks that the `Args:`,
 `Returns:` and `Yields:` sections match the function. It cannot check that the
 description is right.
 
-When you scan a folder, `docgen` ignores directories such as `.venv`,
-`node_modules`, `build` and `.git`.
+In a folder, `docgen` reads `.py` and `.pyw` files. It ignores directories such as
+`.venv`, `node_modules`, `build` and `.git`, and does not follow symbolic links to
+directories.
 
 `fill` prints a `skip` line with the reason, and goes on, when:
 

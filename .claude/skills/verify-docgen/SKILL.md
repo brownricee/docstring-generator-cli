@@ -56,7 +56,7 @@ Proof standards:
 - Use the real command and the real model. The stubbed model in `tests/` proves other things.
 - For a write, show the changed file and a second `scan` that no longer lists the function.
 - For a dry run, `changed_files` must be empty. The "dry run" message alone proves nothing.
-- Judge the exit code together with the output. A skip still exits 0.
+- Judge the exit code together with the output. A skip still exits 0, except in `scan --check`.
 - Do not assert exact docstring wording. Assert that the docstring is there, with the right sections.
 
 ## Cleanup
