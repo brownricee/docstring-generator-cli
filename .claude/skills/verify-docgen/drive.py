@@ -39,6 +39,16 @@ FILES = {
     "formfeed.py": b"X = 1\n\x0cdef double(x):\n    return x * 2\n",
     # A Cyrillic name, which a cp1252 pipe cannot print.
     "names.py": "def \u0444(): return 1\n",
+    # Lines left of the method's indent, and a function inside the method.
+    "outdented.py": '''class Report:
+    def render(self, name):
+# outdented note
+        banner = """
+Report for
+"""
+        def tag(value): return value
+        return banner + tag(name)
+''',
     "pkg/mod.py": "def double(x):\n    return x * 2\n",
     "pkg/.venv/vendored.py": "def vendored(x):\n    return x\n",
 }
@@ -117,6 +127,8 @@ def execute(run, label, args):
     for name in changed:
         if name in after:
             copy = out / f"{label}.files" / name
+            if os.name == "nt" and len(str(copy)) > 259:  # Windows cannot open it
+                copy = copy.with_name(after[name] + copy.suffix)
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(work / name, copy)
     record = {"command": ["docgen", *args], "exit": done.returncode, "changed_files": changed,

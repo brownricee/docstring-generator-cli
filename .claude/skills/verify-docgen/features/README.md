@@ -18,6 +18,7 @@ The maintained list of what a docgen user can do and how to prove each one. Read
 | `bom.py` | starts with a UTF-8 byte order mark |
 | `formfeed.py` | libcst cannot reproduce it, so fill must refuse the file |
 | `names.py` | a non-ASCII function name, for limited output encodings |
+| `outdented.py` | a method with a comment and string lines left of its indent, and a nested function |
 | `pkg/mod.py` | one undocumented function in a subfolder |
 | `pkg/.venv/vendored.py` | must never be scanned or changed |
 
